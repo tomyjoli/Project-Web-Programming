@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import ActionDialog from './ActionDialog.vue'
 import {
   authError,
   authInitialized,
@@ -383,41 +384,36 @@ async function deleteProfile() {
       </p>
     </section>
 
-    <div
-      v-if="showDeleteConfirmation"
-      class="confirmation-overlay"
-      @click.self="cancelDelete"
-      @keydown.esc="cancelDelete"
+    <ActionDialog
+      :open="showDeleteConfirmation"
+      variant="danger"
+      role="alertdialog"
+      icon="!"
+      eyebrow="This action cannot be undone"
+      title="Are you really sure you want to delete your account?"
+      description="Your account, recipes, albums, and reviews will be permanently deleted."
+      @close="cancelDelete"
     >
-      <section
-        class="confirmation-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="delete-confirmation-title"
-        aria-describedby="delete-confirmation-description"
-      >
-        <div class="confirmation-icon" aria-hidden="true">!</div>
-        <p class="confirmation-eyebrow">This action cannot be undone</p>
-        <h2 id="delete-confirmation-title">Are you really sure you want to delete your account?</h2>
-        <p id="delete-confirmation-description">
-          Your account, recipes, albums, and reviews will be permanently deleted.
-        </p>
-        <div class="confirmation-actions">
-          <button
-            ref="cancelDeleteButton"
-            class="keep-account-button"
-            type="button"
-            :disabled="isSubmitting"
-            @click="cancelDelete"
-          >
-            No, keep my account
-          </button>
-          <button class="confirm-delete-button" type="button" :disabled="isSubmitting" @click="deleteProfile">
-            {{ isSubmitting ? 'Deleting…' : 'Yes, delete account' }}
-          </button>
-        </div>
-      </section>
-    </div>
+      <template #actions>
+        <button
+          ref="cancelDeleteButton"
+          class="action-dialog-button action-dialog-button--secondary"
+          type="button"
+          :disabled="isSubmitting"
+          @click="cancelDelete"
+        >
+          No, keep my account
+        </button>
+        <button
+          class="action-dialog-button action-dialog-button--primary"
+          type="button"
+          :disabled="isSubmitting"
+          @click="deleteProfile"
+        >
+          {{ isSubmitting ? 'Deleting…' : 'Yes, delete account' }}
+        </button>
+      </template>
+    </ActionDialog>
   </main>
 </template>
 
@@ -771,116 +767,6 @@ async function deleteProfile() {
 .delete-button:disabled {
   cursor: wait;
   opacity: 0.65;
-}
-
-.confirmation-overlay {
-  position: fixed;
-  z-index: 2000;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(20 16 12 / 65%);
-  backdrop-filter: blur(4px);
-  inset: 0;
-}
-
-.confirmation-dialog {
-  box-sizing: border-box;
-  width: min(100%, 560px);
-  padding: clamp(28px, 6vw, 48px);
-  border: 1px solid color-mix(in srgb, #b42318 18%, transparent);
-  border-radius: 20px;
-  background: var(--surface);
-  color: var(--text);
-  text-align: center;
-  box-shadow: 0 24px 80px rgb(0 0 0 / 30%);
-}
-
-.confirmation-icon {
-  display: grid;
-  width: 58px;
-  height: 58px;
-  margin: 0 auto 18px;
-  place-items: center;
-  border-radius: 50%;
-  background: color-mix(in srgb, #b42318 12%, var(--surface));
-  color: #b42318;
-  font-size: 30px;
-  font-weight: 800;
-}
-
-.confirmation-eyebrow {
-  margin: 0 0 12px;
-  color: #b42318;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.confirmation-dialog h2 {
-  margin: 0 auto 14px;
-  font-size: clamp(22px, 4vw, 30px);
-  line-height: 1.25;
-}
-
-.confirmation-dialog > p:not(.confirmation-eyebrow) {
-  max-width: 420px;
-  margin: 0 auto;
-  color: var(--nav-text);
-  line-height: 1.6;
-  opacity: 0.8;
-}
-
-.confirmation-actions {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  margin-top: 30px;
-}
-
-.keep-account-button,
-.confirm-delete-button {
-  min-height: 48px;
-  padding: 12px 18px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.keep-account-button {
-  border-color: color-mix(in srgb, var(--nav-text) 20%, transparent);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.keep-account-button:hover:not(:disabled) {
-  border-color: var(--button);
-  background: color-mix(in srgb, var(--button) 10%, var(--surface));
-}
-
-.confirm-delete-button {
-  background: #b42318;
-  color: #fff;
-}
-
-.confirm-delete-button:hover:not(:disabled) {
-  background: #8f1c13;
-}
-
-.keep-account-button:disabled,
-.confirm-delete-button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
-.keep-account-button:focus-visible,
-.confirm-delete-button:focus-visible {
-  outline: 3px solid var(--button);
-  outline-offset: 3px;
 }
 
 @media (max-width: 640px) {

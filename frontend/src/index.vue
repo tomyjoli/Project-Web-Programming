@@ -74,7 +74,7 @@ function toggleTheme() {
     </div>
 
     <footer class="site-footer">
-      <p>Banana Split &mdash; Cocktail recipes and mixology.</p>
+      <p>Banana Split Cocktail recipes and mixology.</p>
     </footer>
   </div>
 </template>

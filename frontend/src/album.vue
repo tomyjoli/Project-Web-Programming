@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import ActionDialog from './ActionDialog.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
 
@@ -25,6 +26,40 @@ const recipeError = ref('')
 const recipeMessage = ref('')
 const editingRecipeId = ref(null)
 const recipeForm = ref(emptyRecipeForm())
+const pendingDeletion = ref(null)
+const deletionComplete = ref(false)
+const isDeleting = ref(false)
+const deletionTrigger = ref(null)
+const cancelDeletionButton = ref(null)
+const successDeletionButton = ref(null)
+const recipesHeading = ref(null)
+const fridgesHeading = ref(null)
+const deletionName = computed(() => (
+  pendingDeletion.value?.type === 'album'
+    ? pendingDeletion.value.item.name
+    : pendingDeletion.value?.item.title ?? ''
+))
+const deletionLabel = computed(() => (
+  pendingDeletion.value?.type === 'album' ? 'fridge' : 'recipe'
+))
+const deletionTitle = computed(() => (
+  deletionComplete.value
+    ? `${deletionLabel.value} deleted`
+    : `Are you sure you want to delete this ${deletionLabel.value}?`
+))
+const deletionEyebrow = computed(() => (
+  deletionComplete.value ? 'Banana Split community' : 'This action cannot be undone'
+))
+const deletionPrompt = computed(() => (
+  pendingDeletion.value?.type === 'album'
+    ? `Delete fridge "${deletionName.value}"? Its recipes will remain in your account.`
+    : `Delete "${deletionName.value}"? Its reviews will also be deleted permanently.`
+))
+const deletionSuccessMessage = computed(() => (
+  pendingDeletion.value?.type === 'album'
+    ? `Fridge "${deletionName.value}" has been deleted. Its recipes remain in your account.`
+    : `"${deletionName.value}" has been deleted along with its reviews.`
+))
 let nextEditorRowId = 1
 
 function emptyRecipeForm() {
@@ -165,24 +200,67 @@ async function saveRecipe() {
   }
 }
 
-async function deleteRecipe(recipe) {
-  const confirmed = window.confirm(
-    `Delete "${recipe.title}"? This will also delete its reviews and cannot be undone.`,
-  )
-  if (!confirmed) return
+async function requestDeletion(type, item, event) {
+  recipeError.value = ''
+  recipeMessage.value = ''
+  pendingDeletion.value = { type, item }
+  deletionComplete.value = false
+  deletionTrigger.value = event.currentTarget
+  await nextTick()
+  cancelDeletionButton.value?.focus()
+}
+
+function closeDeletionDialog() {
+  if (isDeleting.value) return
+
+  const completed = deletionComplete.value
+  const deletedType = pendingDeletion.value?.type
+  pendingDeletion.value = null
+  deletionComplete.value = false
+  if (completed) {
+    if (deletedType === 'album') {
+      fridgesHeading.value?.focus()
+    } else {
+      recipesHeading.value?.focus()
+    }
+  } else {
+    deletionTrigger.value?.focus()
+  }
+}
+
+async function confirmDeletion() {
+  const deletion = pendingDeletion.value
+  if (!deletion || isDeleting.value) return
 
   recipeError.value = ''
   recipeMessage.value = ''
+  isDeleting.value = true
   try {
-    await apiRequest(`/recipesapi/recipes/${recipe.recipe_id}`, { method: 'DELETE' })
-    myRecipes.value = myRecipes.value.filter((item) => item.recipe_id !== recipe.recipe_id)
-    albums.value.forEach((album) => {
-      album.recipes = album.recipes.filter((item) => item.recipe_id !== recipe.recipe_id)
-    })
-    if (editingRecipeId.value === recipe.recipe_id) cancelEditing()
-    recipeMessage.value = `"${recipe.title}" has been deleted.`
+    if (deletion.type === 'recipe') {
+      const recipe = deletion.item
+      await apiRequest(`/recipesapi/recipes/${recipe.recipe_id}`, { method: 'DELETE' })
+      myRecipes.value = myRecipes.value.filter((item) => item.recipe_id !== recipe.recipe_id)
+      albums.value.forEach((album) => {
+        album.recipes = album.recipes.filter((item) => item.recipe_id !== recipe.recipe_id)
+      })
+      if (editingRecipeId.value === recipe.recipe_id) cancelEditing()
+    } else {
+      const album = deletion.item
+      await apiRequest(`/albumsapi/${album.album_id}`, { method: 'DELETE' })
+      albums.value = albums.value.filter((item) => item.album_id !== album.album_id)
+      selectedAlbumId.value = null
+      recipeToAdd.value = ''
+    }
+    deletionComplete.value = true
+    await nextTick()
+    successDeletionButton.value?.focus()
   } catch (error) {
     recipeError.value = error.message
+    pendingDeletion.value = null
+    await nextTick()
+    deletionTrigger.value?.focus()
+  } finally {
+    isDeleting.value = false
   }
 }
 
@@ -200,23 +278,6 @@ async function createAlbum() {
     albums.value.unshift(album)
     selectedAlbumId.value = album.album_id
     albumName.value = ''
-  } catch (error) {
-    recipeError.value = error.message
-  }
-}
-
-async function removeAlbum() {
-  if (!selectedAlbumId.value) return
-  const album = selectedAlbum.value
-  if (!window.confirm(`Delete "${album.name}"? Its recipes will remain in your account.`)) return
-
-  recipeError.value = ''
-  recipeMessage.value = ''
-  try {
-    await apiRequest(`/albumsapi/${album.album_id}`, { method: 'DELETE' })
-    albums.value = albums.value.filter((item) => item.album_id !== album.album_id)
-    selectedAlbumId.value = null
-    recipeMessage.value = `"${album.name}" has been deleted.`
   } catch (error) {
     recipeError.value = error.message
   }
@@ -276,7 +337,7 @@ async function removeRecipeFromAlbum(recipe) {
     <section class="album-section" aria-labelledby="fridges-heading">
       <div class="section-heading">
         <div>
-          <h2 id="fridges-heading">My fridges</h2>
+          <h2 id="fridges-heading" ref="fridgesHeading" tabindex="-1">My fridges</h2>
         </div>
         <span class="album-count">{{ albums.length }} {{ albums.length === 1 ? 'fridge' : 'fridges' }}</span>
       </div>
@@ -393,7 +454,12 @@ async function removeRecipeFromAlbum(recipe) {
           </article>
         </div>
         <p v-else class="album-empty-content">This fridge is empty. Add one of your published recipes above.</p>
-        <button class="remove-button" type="button" @click="removeAlbum">
+        <button
+          class="remove-button"
+          type="button"
+          :disabled="isDeleting"
+          @click="requestDeletion('album', selectedAlbum, $event)"
+        >
           Remove this fridge
         </button>
       </article>
@@ -403,7 +469,7 @@ async function removeRecipeFromAlbum(recipe) {
     <section class="recipes-section" aria-labelledby="my-recipes-heading">
       <div class="section-heading">
         <div>
-          <h2 id="my-recipes-heading">My published recipes</h2>
+          <h2 id="my-recipes-heading" ref="recipesHeading" tabindex="-1">My published recipes</h2>
         </div>
         <RouterLink class="share-link" to="/share">+ Share a recipe</RouterLink>
       </div>
@@ -556,7 +622,15 @@ async function removeRecipeFromAlbum(recipe) {
               </p>
               <div class="my-recipe-actions">
                 <button type="button" @click="startEditing(recipe)">Edit</button>
-                <button type="button" class="delete-recipe-button" @click="deleteRecipe(recipe)">Delete</button>
+                <button
+                  type="button"
+                  class="delete-recipe-button"
+                  :disabled="isDeleting"
+                  :aria-label="`Delete ${recipe.title}`"
+                  @click="requestDeletion('recipe', recipe, $event)"
+                >
+                  Delete
+                </button>
               </div>
             </div>
           </article>
@@ -574,6 +648,55 @@ async function removeRecipeFromAlbum(recipe) {
         </div>
       </template>
     </section>
+
+    <ActionDialog
+      :open="!!pendingDeletion"
+      :variant="deletionComplete ? 'success' : 'danger'"
+      :role="deletionComplete ? 'dialog' : 'alertdialog'"
+      :icon="deletionComplete ? '✓' : '!'"
+      :eyebrow="deletionEyebrow"
+      :title="deletionTitle"
+      :description="deletionComplete ? deletionSuccessMessage : deletionPrompt"
+      @close="closeDeletionDialog"
+    >
+      <template #actions>
+        <template v-if="deletionComplete">
+          <button
+            ref="successDeletionButton"
+            class="action-dialog-button action-dialog-button--secondary"
+            type="button"
+            @click="closeDeletionDialog"
+          >
+            Close
+          </button>
+          <RouterLink
+            class="action-dialog-button action-dialog-button--primary"
+            to="/recipes"
+          >
+            Browse recipes
+          </RouterLink>
+        </template>
+        <template v-else>
+          <button
+            ref="cancelDeletionButton"
+            class="action-dialog-button action-dialog-button--secondary"
+            type="button"
+            :disabled="isDeleting"
+            @click="closeDeletionDialog"
+          >
+            No, keep {{ deletionLabel }}
+          </button>
+          <button
+            class="action-dialog-button action-dialog-button--primary"
+            type="button"
+            :disabled="isDeleting"
+            @click="confirmDeletion"
+          >
+            {{ isDeleting ? 'Deleting…' : `Yes, delete ${deletionLabel}` }}
+          </button>
+        </template>
+      </template>
+    </ActionDialog>
   </main>
 </template>
 
@@ -1034,6 +1157,11 @@ async function removeRecipeFromAlbum(recipe) {
   color: #ffffff;
 }
 
+.my-recipe-actions .delete-recipe-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .recipe-editor {
   display: flex;
   flex-direction: column;
@@ -1167,5 +1295,6 @@ async function removeRecipeFromAlbum(recipe) {
   .editor-unit {
     flex-basis: auto;
   }
+
 }
 </style>

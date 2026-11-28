@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import ActionDialog from './ActionDialog.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
 
@@ -41,6 +42,8 @@ const loadingIngredients = ref(false)
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
+const successCloseButton = ref(null)
+const submitButton = ref(null)
 const previewIngredients = computed(() => ingredients.value
   .filter((ingredient) => ingredient.ingredient_id)
   .map((ingredient) => recipeIngredients.value.find(
@@ -124,11 +127,18 @@ async function submitRecipe() {
     form.value = emptyForm()
     ingredients.value = [createIngredient()]
     steps.value = [createStep()]
+    await nextTick()
+    successCloseButton.value?.focus()
   } catch (error) {
     errorMessage.value = error.message
   } finally {
     isSubmitting.value = false
   }
+}
+
+function closeSuccessDialog() {
+  successMessage.value = ''
+  submitButton.value?.focus()
 }
 </script>
 
@@ -155,10 +165,6 @@ async function submitRecipe() {
 
     <template v-else>
     <p v-if="errorMessage" class="form-message form-error" role="alert">{{ errorMessage }}</p>
-    <section v-if="successMessage" class="form-message form-success" role="status">
-      <p>{{ successMessage }}</p>
-      <RouterLink to="/recipes">Browse recipes</RouterLink>
-    </section>
     <p v-if="loadingIngredients" class="form-message" role="status">Loading ingredients…</p>
 
     <form class="share-form" @submit.prevent="submitRecipe">
@@ -303,12 +309,45 @@ async function submitRecipe() {
       </section>
 
       <div class="form-actions">
-        <button class="share-button" type="submit" :disabled="isSubmitting || loadingIngredients || !recipeIngredients.length">
+        <button
+          ref="submitButton"
+          class="share-button"
+          type="submit"
+          :disabled="isSubmitting || loadingIngredients || !recipeIngredients.length"
+        >
           {{ isSubmitting ? 'Publishing…' : 'Publish recipe' }}
         </button>
       </div>
     </form>
     </template>
+
+    <ActionDialog
+      :open="!!successMessage"
+      variant="success"
+      role="dialog"
+      icon="✓"
+      eyebrow="Banana Split community"
+      title="Recipe published!"
+      :description="successMessage"
+      @close="closeSuccessDialog"
+    >
+      <template #actions>
+        <button
+          ref="successCloseButton"
+          class="action-dialog-button action-dialog-button--secondary"
+          type="button"
+          @click="closeSuccessDialog"
+        >
+          Close
+        </button>
+        <RouterLink
+          class="action-dialog-button action-dialog-button--primary"
+          to="/recipes"
+        >
+          Browse recipes
+        </RouterLink>
+      </template>
+    </ActionDialog>
   </main>
 </template>
 
@@ -568,20 +607,6 @@ async function submitRecipe() {
   color: #b42318;
 }
 
-.form-success {
-  border: 1px solid #16803c;
-  color: #16803c;
-}
-
-.form-success p {
-  margin: 0 0 8px;
-}
-
-.form-success a {
-  color: inherit;
-  font-weight: 700;
-}
-
 .form-actions {
   display: flex;
   flex-wrap: wrap;
@@ -625,6 +650,7 @@ async function submitRecipe() {
     flex-direction: column;
     align-items: stretch;
   }
+
 }
 
 </style>
