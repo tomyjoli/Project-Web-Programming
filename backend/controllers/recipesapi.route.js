@@ -88,6 +88,37 @@ async function findRecipes({ recipeId, userId } = {}, executor = db) {
     return recipes;
 }
 
+function validateReview(body) {
+    const review = body && typeof body === 'object' ? body : {};
+    const errors = [];
+    const rating = review.rating;
+    const comment = review.comment == null ? '' : review.comment;
+
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        errors.push('Rating must be an integer from 1 to 5.');
+    }
+    if (typeof comment !== 'string' || comment.length > 2000) {
+        errors.push('Review comment must be 2,000 characters or fewer.');
+    }
+    return {
+        errors,
+        rating,
+        comment: typeof comment === 'string' ? comment.trim() : '',
+    };
+}
+
+async function findReview(reviewId, executor = db) {
+    const [reviews] = await executor.execute(
+        `SELECT rv.review_id, rv.recipe_id, rv.user_id, rv.rating, rv.comment,
+                rv.created_at, u.username AS reviewer
+         FROM REVIEW rv
+         JOIN USER u ON u.user_id = rv.user_id
+         WHERE rv.review_id = ?`,
+        [reviewId],
+    );
+    return reviews[0] ? { ...reviews[0], rating: Number(reviews[0].rating) } : null;
+}
+
 router.get('/ingredients', async (_req, res) => {
     try {
         const [ingredients] = await db.execute(
@@ -321,6 +352,150 @@ router.delete('/recipes/:recipeId', requireAuth, async (req, res) => {
     } catch (error) {
         console.error('Unable to delete recipe:', error.code || error.message);
         return res.status(500).json({ error: 'Unable to delete recipe.' });
+    }
+});
+
+router.post('/recipes/:recipeId/reviews', requireAuth, async (req, res) => {
+    const recipeId = positiveInteger(req.params.recipeId);
+    if (!recipeId) {
+        return res.status(400).json({ error: 'Recipe id must be a positive integer.' });
+    }
+
+    const { errors, rating, comment } = validateReview(req.body);
+    if (errors.length) {
+        return res.status(400).json({ error: errors[0], details: errors });
+    }
+
+    let connection;
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [recipes] = await connection.execute(
+            'SELECT recipe_id FROM RECIPE WHERE recipe_id = ? FOR UPDATE',
+            [recipeId],
+        );
+        if (!recipes.length) {
+            await connection.rollback();
+            return res.status(404).json({ error: 'Recipe not found.' });
+        }
+
+        const [existingReviews] = await connection.execute(
+            'SELECT review_id FROM REVIEW WHERE recipe_id = ? AND user_id = ? FOR UPDATE',
+            [recipeId, req.session.userId],
+        );
+        if (existingReviews.length) {
+            await connection.rollback();
+            return res.status(409).json({
+                error: 'You have already reviewed this recipe. Edit or delete your existing review.',
+            });
+        }
+
+        const [result] = await connection.execute(
+            `INSERT INTO REVIEW (user_id, recipe_id, rating, comment)
+             VALUES (?, ?, ?, ?)`,
+            [req.session.userId, recipeId, rating, comment || null],
+        );
+        const review = await findReview(result.insertId, connection);
+        if (!review) throw new Error('Review was created but could not be loaded.');
+        await connection.commit();
+        return res.status(201).json({ review });
+    } catch (error) {
+        if (connection) {
+            await connection.rollback().catch((rollbackError) => {
+                console.error('Unable to rollback review creation:', rollbackError.code || rollbackError.message);
+            });
+        }
+        if (error.code === 'ER_NO_REFERENCED_ROW_2') {
+            return res.status(404).json({ error: 'Recipe not found.' });
+        }
+        return sendDatabaseError(res, error, 'create review');
+    } finally {
+        connection?.release();
+    }
+});
+
+router.put('/recipes/:recipeId/reviews/:reviewId', requireAuth, async (req, res) => {
+    const recipeId = positiveInteger(req.params.recipeId);
+    const reviewId = positiveInteger(req.params.reviewId);
+    if (!recipeId || !reviewId) {
+        return res.status(400).json({ error: 'Recipe and review ids must be positive integers.' });
+    }
+
+    const { errors, rating, comment } = validateReview(req.body);
+    if (errors.length) {
+        return res.status(400).json({ error: errors[0], details: errors });
+    }
+
+    let connection;
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [reviews] = await connection.execute(
+            `SELECT review_id FROM REVIEW
+             WHERE review_id = ? AND recipe_id = ? AND user_id = ?
+             FOR UPDATE`,
+            [reviewId, recipeId, req.session.userId],
+        );
+        if (!reviews.length) {
+            await connection.rollback();
+            return res.status(404).json({ error: 'Your review was not found.' });
+        }
+        await connection.execute(
+            'UPDATE REVIEW SET rating = ?, comment = ? WHERE review_id = ?',
+            [rating, comment || null, reviewId],
+        );
+        const review = await findReview(reviewId, connection);
+        if (!review) throw new Error('Updated review could not be loaded.');
+        await connection.commit();
+        return res.json({ review });
+    } catch (error) {
+        if (connection) {
+            await connection.rollback().catch((rollbackError) => {
+                console.error('Unable to rollback review update:', rollbackError.code || rollbackError.message);
+            });
+        }
+        return sendDatabaseError(res, error, 'update review');
+    } finally {
+        connection?.release();
+    }
+});
+
+router.delete('/recipes/:recipeId/reviews/:reviewId', requireAuth, async (req, res) => {
+    const recipeId = positiveInteger(req.params.recipeId);
+    const reviewId = positiveInteger(req.params.reviewId);
+    if (!recipeId || !reviewId) {
+        return res.status(400).json({ error: 'Recipe and review ids must be positive integers.' });
+    }
+
+    let connection;
+    try {
+        connection = await db.getConnection();
+        await connection.beginTransaction();
+        const [reviews] = await connection.execute(
+            `SELECT review_id FROM REVIEW
+             WHERE review_id = ? AND recipe_id = ? AND user_id = ?
+             FOR UPDATE`,
+            [reviewId, recipeId, req.session.userId],
+        );
+        if (!reviews.length) {
+            await connection.rollback();
+            return res.status(404).json({ error: 'Your review was not found.' });
+        }
+        await connection.execute('DELETE FROM REVIEW WHERE review_id = ?', [reviewId]);
+        await connection.commit();
+        return res.json({
+            success: true,
+            review_id: reviewId,
+        });
+    } catch (error) {
+        if (connection) {
+            await connection.rollback().catch((rollbackError) => {
+                console.error('Unable to rollback review deletion:', rollbackError.code || rollbackError.message);
+            });
+        }
+        return sendDatabaseError(res, error, 'delete review');
+    } finally {
+        connection?.release();
     }
 });
 

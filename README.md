@@ -101,6 +101,9 @@ The Recipes page reads its data from these MySQL-backed endpoints:
 | `GET` | `/recipesapi/recipes/:recipeId` | One recipe with its reviews and full details. |
 | `GET` | `/recipesapi/ingredients` | Ingredients available for filtering recipes. |
 | `POST` | `/recipesapi/recipes` | Publishes a recipe with ingredients and preparation steps for the signed-in user. |
+| `POST` | `/recipesapi/recipes/:recipeId/reviews` | Adds one 1–5 star review per signed-in user and recipe. |
+| `PUT` | `/recipesapi/recipes/:recipeId/reviews/:reviewId` | Updates the signed-in user's review. |
+| `DELETE` | `/recipesapi/recipes/:recipeId/reviews/:reviewId` | Deletes the signed-in user's review. |
 | `GET` | `/recipesapi/recipes/mine` | Lists only the signed-in user's recipes. |
 | `PUT` | `/recipesapi/recipes/:recipeId` | Updates a recipe and its ingredients/steps, only for its owner. |
 | `DELETE` | `/recipesapi/recipes/:recipeId` | Deletes a recipe, only for its owner. |

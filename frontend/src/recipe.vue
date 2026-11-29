@@ -1,6 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { apiGet } from './api.js'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import ActionDialog from './ActionDialog.vue'
+import { apiGet, apiRequest } from './api.js'
+import { authError, authInitialized, currentUser } from '../auth.js'
 import pineappleVodkaImage from '../assets/pineapple_vodka.jpg'
 import rumSunriseImage from '../assets/rum_sunrise.jpg'
 import limeGrenadineFizzImage from '../assets/lime_grenadine_fizz.jpg'
@@ -20,9 +23,29 @@ const ingredients = ref([])
 const loading = ref(true)
 const detailLoading = ref(false)
 const error = ref('')
+const reviewForm = ref({ rating: 5, comment: '' })
+const isSubmittingReview = ref(false)
+const isDeletingReview = ref(false)
+const reviewError = ref('')
+const reviewMessage = ref('')
+const showDeleteReviewDialog = ref(false)
+const reviewDeleteTrigger = ref(null)
+const cancelDeleteReviewButton = ref(null)
+const reviewFormHeading = ref(null)
 const selectedRecipe = computed(() => (
   recipes.value.find((recipe) => recipe.recipe_id === selectedRecipeId.value) ?? null
 ))
+const currentUserReview = computed(() => (
+  selectedRecipe.value?.reviews.find((review) => (
+    Number(review.user_id) === Number(currentUser.value?.user_id)
+  )) ?? null
+))
+
+watch(currentUserReview, (review) => {
+  reviewForm.value = review
+    ? { rating: Number(review.rating), comment: review.comment ?? '' }
+    : { rating: 5, comment: '' }
+})
 
 const recipeImages = {
   1: pineappleVodkaImage,
@@ -124,6 +147,9 @@ function openRecipe(recipe) {
   selectedRecipeId.value = recipe.recipe_id
   detailLoading.value = true
   error.value = ''
+  reviewForm.value = { rating: 5, comment: '' }
+  reviewError.value = ''
+  reviewMessage.value = ''
   apiGet(`/recipesapi/recipes/${recipe.recipe_id}`)
     .then((result) => {
       recipes.value = recipes.value.map((item) => (
@@ -142,6 +168,95 @@ function openRecipe(recipe) {
 function closeRecipe() {
   selectedRecipeId.value = null
   error.value = ''
+  reviewError.value = ''
+  reviewMessage.value = ''
+}
+
+async function submitReview() {
+  if (!selectedRecipe.value || !currentUser.value || isSubmittingReview.value) return
+
+  const recipe = selectedRecipe.value
+  const recipeId = recipe.recipe_id
+  const existingReview = currentUserReview.value
+  isSubmittingReview.value = true
+  reviewError.value = ''
+  reviewMessage.value = ''
+
+  try {
+    const endpoint = existingReview
+      ? `/recipesapi/recipes/${recipeId}/reviews/${existingReview.review_id}`
+      : `/recipesapi/recipes/${recipeId}/reviews`
+    const { review } = await apiRequest(endpoint, {
+      method: existingReview ? 'PUT' : 'POST',
+      body: {
+        rating: reviewForm.value.rating,
+        comment: reviewForm.value.comment.trim() || null,
+      },
+    })
+    const updatedReviews = existingReview
+      ? recipe.reviews.map((item) => item.review_id === review.review_id ? review : item)
+      : [review, ...recipe.reviews]
+    updateRecipeReviews(recipeId, updatedReviews)
+    reviewMessage.value = existingReview ? 'Your review has been updated.' : 'Thanks for sharing your review.'
+  } catch (requestError) {
+    reviewError.value = requestError.message
+  } finally {
+    isSubmittingReview.value = false
+  }
+}
+
+function updateRecipeReviews(recipeId, reviews) {
+  const reviewCount = reviews.length
+  const averageRating = reviewCount
+    ? Number((reviews.reduce((total, item) => total + Number(item.rating), 0) / reviewCount).toFixed(1))
+    : null
+  recipes.value = recipes.value.map((recipe) => (
+    recipe.recipe_id === recipeId
+      ? { ...recipe, reviews, reviewCount, averageRating }
+      : recipe
+  ))
+}
+
+async function openDeleteReviewDialog(event) {
+  reviewDeleteTrigger.value = event.currentTarget
+  showDeleteReviewDialog.value = true
+  await nextTick()
+  cancelDeleteReviewButton.value?.focus()
+}
+
+function closeDeleteReviewDialog() {
+  if (isDeletingReview.value) return
+  showDeleteReviewDialog.value = false
+  reviewDeleteTrigger.value?.focus()
+}
+
+async function deleteReview() {
+  if (!selectedRecipe.value || !currentUserReview.value || isDeletingReview.value) return
+
+  const recipeId = selectedRecipe.value.recipe_id
+  const reviewId = currentUserReview.value.review_id
+  isDeletingReview.value = true
+  reviewError.value = ''
+  reviewMessage.value = ''
+
+  try {
+    await apiRequest(`/recipesapi/recipes/${recipeId}/reviews/${reviewId}`, { method: 'DELETE' })
+    updateRecipeReviews(
+      recipeId,
+      selectedRecipe.value.reviews.filter((review) => review.review_id !== reviewId),
+    )
+    showDeleteReviewDialog.value = false
+    reviewMessage.value = 'Your review has been deleted.'
+    await nextTick()
+    reviewFormHeading.value?.focus()
+  } catch (requestError) {
+    reviewError.value = requestError.message
+    showDeleteReviewDialog.value = false
+    await nextTick()
+    reviewDeleteTrigger.value?.focus()
+  } finally {
+    isDeletingReview.value = false
+  }
 }
 </script>
 
@@ -276,31 +391,50 @@ function closeRecipe() {
         <img v-if="selectedRecipe.image" class="detail-image" :src="selectedRecipe.image" :alt="selectedRecipe.title">
         <div v-else class="detail-image detail-image-placeholder" aria-hidden="true">Recipe photo</div>
         <div class="detail-summary">
-          <p class="recipe-creator">By {{ selectedRecipe.creator }}</p>
-          <p class="detail-category">{{ selectedRecipe.category }}</p>
-          <h1>{{ selectedRecipe.title }}</h1>
-          <p class="detail-description">{{ selectedRecipe.description }}</p>
-          <p class="detail-meta">
-            <template v-if="selectedRecipe.preparation_time">
-              {{ Math.ceil(selectedRecipe.preparation_time / 60) }} min
-            </template>
-            <template v-else>Time not specified</template>
-            <template v-if="selectedRecipe.glass_name || selectedRecipe.capacity_cl">
-              <span aria-hidden="true">·</span>
-              <template v-if="selectedRecipe.glass_name">{{ selectedRecipe.glass_name }}</template>
-              <span
-                v-if="selectedRecipe.glass_name && selectedRecipe.capacity_cl"
-                aria-hidden="true"
-              >·</span>
-              <template v-if="selectedRecipe.capacity_cl">{{ selectedRecipe.capacity_cl }} cl</template>
-            </template>
-          </p>
+          <div class="detail-heading-row">
+            <div class="detail-title-field">
+              <h1>{{ selectedRecipe.title }}</h1>
+            </div>
+            <div class="detail-preparation-field">
+              <p>
+                {{ selectedRecipe.preparation_time
+                  ? `${Math.ceil(selectedRecipe.preparation_time / 60)} min`
+                  : 'Not specified' }}
+              </p>
+            </div>
+          </div>
+          <dl class="detail-information">
+            <div class="detail-field">
+              <dt>Category</dt>
+              <dd>{{ selectedRecipe.category }}</dd>
+            </div>
+            <div class="detail-field">
+              <dt>Creator</dt>
+              <dd>{{ selectedRecipe.creator }}</dd>
+            </div>
+            <div class="detail-field">
+              <dt>Description</dt>
+              <dd>{{ selectedRecipe.description || 'No description provided.' }}</dd>
+            </div>
+            <div class="detail-field">
+              <dt>Recommended glass</dt>
+              <dd>
+                <template v-if="selectedRecipe.glass_name">{{ selectedRecipe.glass_name }}</template>
+                <span
+                  v-if="selectedRecipe.glass_name && selectedRecipe.capacity_cl"
+                  aria-hidden="true"
+                > / </span>
+                <template v-if="selectedRecipe.capacity_cl">{{ selectedRecipe.capacity_cl }} cl</template>
+                <template v-if="!selectedRecipe.glass_name && !selectedRecipe.capacity_cl">Not specified</template>
+              </dd>
+            </div>
+          </dl>
           <div class="detail-ingredients">
             <h2>Ingredients</h2>
             <ul class="ingredient-list" aria-label="Ingredients">
               <li v-for="ingredient in selectedRecipe.ingredients" :key="ingredient.ingredient_id">
-                {{ ingredient.ingredient_name }}
-                — {{ ingredient.quantity }} {{ ingredient.unit_of_measure }}
+                <span>{{ ingredient.ingredient_name }}</span>
+                <span class="ingredient-quantity">({{ ingredient.quantity }} {{ ingredient.unit_of_measure }})</span>
               </li>
             </ul>
           </div>
@@ -343,9 +477,97 @@ function closeRecipe() {
         <p v-else class="empty-detail">
           No reviews have been submitted yet.
         </p>
+
+        <p v-if="authError" class="review-message review-error" role="alert">{{ authError }}</p>
+        <p v-if="!authInitialized" class="review-message" role="status">Checking your sign-in session…</p>
+        <p v-else-if="!currentUser" class="review-message">
+          Sign in to leave a review.
+          <RouterLink to="/users">Sign in</RouterLink>
+        </p>
+        <form v-else class="review-form" @submit.prevent="submitReview">
+          <h3 ref="reviewFormHeading" tabindex="-1">
+            {{ currentUserReview ? 'Edit your review' : 'Leave a review' }}
+          </h3>
+          <fieldset class="rating-field">
+            <legend>Your rating</legend>
+            <div class="rating-options">
+              <label
+                v-for="rating in 5"
+                :key="rating"
+                class="rating-option"
+                :class="{ 'rating-option-selected': reviewForm.rating >= rating }"
+              >
+                <input
+                  v-model.number="reviewForm.rating"
+                  type="radio"
+                  name="rating"
+                  :value="rating"
+                  required
+                >
+                <span aria-hidden="true">★</span>
+                <span class="visually-hidden">{{ rating }} out of 5 stars</span>
+              </label>
+            </div>
+          </fieldset>
+          <label class="review-comment-field">
+            <span>Comment <span class="optional-label">(optional)</span></span>
+            <textarea
+              v-model.trim="reviewForm.comment"
+              rows="4"
+              maxlength="2000"
+              placeholder="Share what you thought of this recipe"
+            ></textarea>
+          </label>
+          <p v-if="reviewError" class="review-message review-error" role="alert">{{ reviewError }}</p>
+          <p v-if="reviewMessage" class="review-message review-success" role="status">{{ reviewMessage }}</p>
+          <div class="review-actions">
+            <button class="review-submit" type="submit" :disabled="isSubmittingReview || isDeletingReview">
+              {{ isSubmittingReview ? 'Saving…' : currentUserReview ? 'Update review' : 'Submit review' }}
+            </button>
+            <button
+              v-if="currentUserReview"
+              ref="reviewDeleteTrigger"
+              class="review-delete-button"
+              type="button"
+              :disabled="isSubmittingReview || isDeletingReview"
+              @click="openDeleteReviewDialog"
+            >
+              Delete my review
+            </button>
+          </div>
+        </form>
       </section>
       </template>
     </article>
+
+    <ActionDialog
+      :open="showDeleteReviewDialog"
+      role="alertdialog"
+      eyebrow="Delete review"
+      title="Are you sure you want to delete your review?"
+      description="This will permanently remove your rating and comment from this recipe."
+      @close="closeDeleteReviewDialog"
+    >
+      <template #actions>
+        <button
+          ref="cancelDeleteReviewButton"
+          class="action-dialog-button action-dialog-button--secondary"
+          type="button"
+          :disabled="isDeletingReview"
+          @click="closeDeleteReviewDialog"
+        >
+          No, keep it
+        </button>
+        <button
+          class="action-dialog-button action-dialog-button--primary"
+          type="button"
+          :disabled="isDeletingReview"
+          @click="deleteReview"
+        >
+          {{ isDeletingReview ? 'Deleting…' : 'Yes, delete review' }}
+        </button>
+      </template>
+    </ActionDialog>
   </main>
 </template>
 
@@ -572,15 +794,15 @@ function closeRecipe() {
 }
 
 .detail-overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   margin-bottom: 24px;
 }
 
 .detail-image {
+  display: block;
   width: 100%;
-  height: 100%;
-  min-height: 360px;
+  height: clamp(240px, 42vw, 520px);
   object-fit: cover;
 }
 
@@ -588,31 +810,75 @@ function closeRecipe() {
   padding: clamp(24px, 5vw, 40px);
 }
 
-.detail-summary h1 {
-  margin: 10px 0 16px;
+.detail-information {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.detail-field {
+  padding: 14px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--nav-text) 14%, transparent);
+}
+
+.detail-field dt {
+  margin-bottom: 6px;
+  color: var(--button);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.detail-field dd {
+  margin: 0;
+  color: var(--nav-text);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.detail-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid color-mix(in srgb, var(--nav-text) 14%, transparent);
+}
+
+.detail-title-field {
+  min-width: 0;
+  flex: 1;
+}
+
+.detail-preparation-field {
+  flex: 0 0 auto;
+  margin-left: auto;
+  text-align: right;
+}
+
+.detail-label {
+  margin: 0 0 6px;
+  color: var(--button);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.detail-preparation-field > p:last-child {
+  margin: 0;
+  color: var(--nav-text);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.detail-title-field h1 {
+  margin: 0;
   font-family: "Press Start 2P", "Terminal", "Courier New", monospace;
   font-size: clamp(22px, 3vw, 32px);
   line-height: 1.5;
   text-shadow: 2px 2px 0 var(--button);
-}
-
-.detail-category {
-  margin: 0;
-  color: var(--button);
-  font-weight: 700;
-}
-
-.detail-description,
-.detail-meta {
-  color: var(--nav-text);
-  line-height: 1.6;
-}
-
-.detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-weight: 600;
 }
 
 .detail-ingredients {
@@ -627,6 +893,19 @@ function closeRecipe() {
 
 .detail-ingredients .ingredient-list {
   gap: 10px;
+}
+
+.detail-ingredients .ingredient-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background-color: color-mix(in srgb, var(--button) 22%, transparent);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.ingredient-quantity {
+  white-space: nowrap;
 }
 
 .detail-section {
@@ -731,6 +1010,187 @@ function closeRecipe() {
   font-weight: 700;
 }
 
+.review-message {
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--page-bg);
+  color: var(--nav-text);
+  line-height: 1.5;
+}
+
+.review-message a {
+  color: var(--button);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.review-error {
+  color: #b42318;
+}
+
+.review-success {
+  color: #16803c;
+}
+
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 22px;
+  border-radius: 10px;
+  background: var(--page-bg);
+}
+
+.review-form h3 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.rating-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rating-field legend,
+.review-comment-field > span {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.rating-options {
+  display: flex;
+  gap: 6px;
+}
+
+.rating-option {
+  position: relative;
+  color: color-mix(in srgb, var(--nav-text) 35%, transparent);
+  font-size: 32px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rating-option-selected {
+  color: var(--button);
+}
+
+.rating-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.rating-option input:focus-visible + span[aria-hidden="true"] {
+  border-radius: 3px;
+  outline: 2px solid var(--button);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.review-comment-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.optional-label {
+  color: var(--nav-text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.review-comment-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 110px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--nav-text) 28%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.review-comment-field textarea:focus {
+  border-color: var(--button);
+  outline: 2px solid color-mix(in srgb, var(--button) 25%, transparent);
+}
+
+.review-submit {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--button);
+  border-radius: 7px;
+  background: var(--button);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.review-delete-button {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid #b42318;
+  border-radius: 7px;
+  background: transparent;
+  color: #b42318;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.review-delete-button:hover:not(:disabled) {
+  background: #b42318;
+  color: #fff;
+}
+
+.review-delete-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, #b42318 28%, transparent);
+  outline-offset: 3px;
+}
+
+.review-submit:hover:not(:disabled) {
+  border-color: var(--button-hover);
+  background: var(--button-hover);
+  color: var(--text);
+}
+
+.review-submit:disabled,
+.review-delete-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.review-form h3:focus {
+  outline: 2px solid var(--button);
+  outline-offset: 4px;
+}
+
 .request-message {
   margin: 0 0 18px;
   padding: 12px 16px;
@@ -742,6 +1202,27 @@ function closeRecipe() {
 .request-error {
   border: 1px solid #b42318;
   color: #b42318;
+}
+
+@media (max-width: 600px) {
+  .detail-heading-row {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .detail-preparation-field {
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .review-actions {
+    flex-direction: column;
+  }
+
+  .review-submit,
+  .review-delete-button {
+    width: 100%;
+  }
 }
 
 </style>
