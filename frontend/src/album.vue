@@ -83,14 +83,22 @@ async function loadUserData() {
   loadingRecipes.value = true
   recipeError.value = ''
   try {
-    const [recipes, availableIngredients, userAlbums] = await Promise.all([
+    const [recipes, allRecipes, availableIngredients, userAlbums] = await Promise.all([
       apiGet('/recipesapi/recipes/mine'),
+      apiGet('/recipesapi/recipes'),
       apiGet('/recipesapi/ingredients'),
       apiGet('/albumsapi'),
     ])
     myRecipes.value = recipes
     ingredients.value = availableIngredients
-    albums.value = userAlbums
+    const recipesById = new Map(allRecipes.map((recipe) => [Number(recipe.recipe_id), recipe]))
+    albums.value = userAlbums.map((album) => ({
+      ...album,
+      recipes: album.recipes.map((recipe) => ({
+        ...recipe,
+        ...recipesById.get(Number(recipe.recipe_id)),
+      })),
+    }))
   } catch (error) {
     recipeError.value = error.message
   } finally {
@@ -310,17 +318,19 @@ async function updateAlbumColor(album, color) {
 async function removeRecipeFromAlbum(recipe) {
   const album = selectedAlbum.value
   if (!album || removingRecipeKey.value) return
-  const removalKey = `${album.album_id}:${recipe.recipe_id}`
+  const albumId = Number(album.album_id)
+  const recipeId = Number(recipe.recipe_id)
+  const removalKey = `${albumId}:${recipeId}`
   removingRecipeKey.value = removalKey
   recipeError.value = ''
   recipeMessage.value = ''
   try {
     await apiRequest(
-      `/albumsapi/${album.album_id}/recipes/${recipe.recipe_id}`,
+      `/albumsapi/${albumId}/recipes/${recipeId}`,
       { method: 'DELETE' },
     )
     album.recipes = album.recipes.filter(
-      (item) => item.recipe_id !== recipe.recipe_id,
+      (item) => Number(item.recipe_id) !== recipeId,
     )
     recipeMessage.value = `"${recipe.title}" was removed from this fridge.`
   } catch (error) {
@@ -421,46 +431,58 @@ async function removeRecipeFromAlbum(recipe) {
           />
         </div>
 
-        <div v-if="selectedAlbum.recipes.length" class="my-recipe-grid album-recipe-list">
+        <div v-if="selectedAlbum.recipes.length" class="recipe-grid album-recipe-grid">
           <article
             v-for="recipe in selectedAlbum.recipes"
             :key="recipe.recipe_id"
-            class="my-recipe-card"
+            class="recipe-card"
           >
             <RouterLink
-              class="album-recipe-link"
+              class="recipe-card-main album-recipe-link"
               :to="{ name: 'recipes', query: { recipe: recipe.recipe_id } }"
               :aria-label="`View recipe: ${recipe.title}`"
             >
               <img
                 v-if="getRecipeImage(recipe)"
-                class="my-recipe-image"
+                class="recipe-image"
                 :src="getRecipeImage(recipe)"
                 :alt="recipe.title"
               >
-              <div v-else class="my-recipe-image" aria-hidden="true">Recipe photo</div>
-              <div class="my-recipe-content">
-                <p class="my-recipe-category">{{ recipe.category }}</p>
+              <div v-else class="recipe-image recipe-image-placeholder" aria-hidden="true">
+                Recipe photo
+              </div>
+              <div class="recipe-card-content">
+                <p class="recipe-creator">By {{ recipe.creator }}</p>
                 <h3>{{ recipe.title }}</h3>
-                <p>{{ recipe.description || 'No description provided.' }}</p>
-                <p class="my-recipe-meta">
-                  <template v-if="recipe.glass_name">{{ recipe.glass_name }}</template>
-                  <span
-                    v-if="recipe.glass_name && recipe.capacity_cl"
-                    aria-hidden="true"
-                  > · </span>
-                  <template v-if="recipe.capacity_cl">{{ recipe.capacity_cl }} cl</template>
-                  <template v-if="!recipe.glass_name && !recipe.capacity_cl">Glass not specified</template>
+                <p class="recipe-description">{{ recipe.description }}</p>
+                <p class="recipe-rating">
+                  <template v-if="recipe.reviewCount">
+                    <span class="rating-stars" aria-hidden="true">★</span>
+                    {{ recipe.averageRating.toFixed(1) }} ·
+                    {{ recipe.reviewCount }} {{ recipe.reviewCount === 1 ? 'review' : 'reviews' }}
+                  </template>
+                  <template v-else>No reviews yet</template>
                 </p>
+                <p v-if="recipe.preparation_time" class="recipe-time">
+                  {{ Math.ceil(recipe.preparation_time / 60) }} min
+                </p>
+                <ul class="ingredient-list" aria-label="Ingredients">
+                  <li
+                    v-for="ingredient in recipe.ingredients"
+                    :key="ingredient.ingredient_id"
+                  >
+                    {{ ingredient.ingredient_name }}
+                  </li>
+                </ul>
               </div>
             </RouterLink>
-            <div class="album-recipe-actions">
+            <div class="recipe-card-actions">
               <button
                 type="button"
                 class="remove-from-album-button"
                 :aria-label="`Remove ${recipe.title} from this fridge`"
                 :disabled="removingRecipeKey !== '' || isDeleting"
-                @click="removeRecipeFromAlbum(recipe)"
+                @click.stop="removeRecipeFromAlbum(recipe)"
               >
                 {{ removingRecipeKey === `${selectedAlbum.album_id}:${recipe.recipe_id}`
                   ? 'Removing…'
@@ -1013,29 +1035,124 @@ async function removeRecipeFromAlbum(recipe) {
   border-radius: 50%;
 }
 
-.album-recipe-list {
-  margin-top: 24px;
+.album-recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  overflow: visible;
+  padding: 4px 4px 16px;
 }
 
-.album-recipe-link {
+@media (max-width: 900px) {
+  .album-recipe-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.album-recipe-grid :deep(.recipe-card) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  background-color: var(--surface);
+  box-shadow: var(--header-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.album-recipe-grid :deep(.recipe-card:hover) {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 16%);
+  outline: 2px solid var(--button);
+  outline-offset: 2px;
+}
+
+.album-recipe-grid :deep(.recipe-card-main) {
   display: block;
-  height: 100%;
+  flex: 1;
   color: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
 
-.album-recipe-link:focus-visible {
+.album-recipe-grid :deep(.recipe-card-main:focus-visible) {
   outline: 3px solid var(--button);
   outline-offset: -3px;
 }
 
-.album-recipe-link:hover h3 {
+.album-recipe-grid :deep(.recipe-image) {
+  display: block;
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+}
+
+.album-recipe-grid :deep(.recipe-image-placeholder) {
+  display: grid;
+  place-items: center;
+  background-color: var(--page-bg);
+  color: var(--nav-text);
+}
+
+.album-recipe-grid :deep(.recipe-card-content) {
+  padding: 20px;
+}
+
+.album-recipe-grid :deep(.recipe-card-content h3) {
+  margin: 0 0 10px;
+}
+
+.album-recipe-grid :deep(.recipe-creator),
+.album-recipe-grid :deep(.recipe-time) {
+  color: var(--button);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.album-recipe-grid :deep(.recipe-creator) {
+  margin: 0 0 8px;
+}
+
+.album-recipe-grid :deep(.recipe-description) {
+  min-height: 48px;
+  margin: 0 0 14px;
+  color: var(--nav-text);
+}
+
+.album-recipe-grid :deep(.recipe-rating) {
+  margin: 0 0 12px;
+  color: var(--nav-text);
+  font-size: 14px;
+}
+
+.album-recipe-grid :deep(.rating-stars) {
   color: var(--button);
 }
 
-.album-recipe-actions {
+.album-recipe-grid :deep(.recipe-time) {
+  margin: 0 0 12px;
+}
+
+.album-recipe-grid :deep(.ingredient-list) {
   display: flex;
-  padding: 0 18px 18px;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.album-recipe-grid :deep(.ingredient-list li) {
+  padding: 6px 10px;
+  border-radius: 16px;
+  background-color: var(--button);
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.album-recipe-grid :deep(.recipe-card-actions) {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 20px 16px;
 }
 
 .remove-from-album-button {
@@ -1349,6 +1466,10 @@ async function removeRecipeFromAlbum(recipe) {
 @media (max-width: 600px) {
   .albums-page {
     padding-top: 32px;
+  }
+
+  .album-recipe-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .create-album-form {
