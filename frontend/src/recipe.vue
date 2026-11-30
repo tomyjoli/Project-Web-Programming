@@ -1,18 +1,14 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
+import FridgeIconButton from './FridgeIconButton.vue'
 import { apiGet, apiRequest } from './api.js'
-import { authError, authInitialized, currentUser } from '../auth.js'
-import pineappleVodkaImage from '../assets/pineapple_vodka.jpg'
-import rumSunriseImage from '../assets/rum_sunrise.jpg'
-import limeGrenadineFizzImage from '../assets/lime_grenadine_fizz.jpg'
-import tropicalRumCoolerImage from '../assets/Tropical_Rum_Cooler.jpg'
-import fiveIngredientPunchImage from '../assets/Five_Ingredient_Punch.jpg'
-import milkshakeImage from '../assets/milkshake_ffm.jpg'
-import mojitoImage from '../assets/mojito.jpg'
-import cappuccinoImage from '../assets/cappuccino.jpg'
+import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
+import { getRecipeImage } from './recipeImages.js'
 
+const route = useRoute()
+const router = useRouter()
 const searchText = ref('')
 const selectedIngredient = ref('')
 const maximumPreparationTime = ref('')
@@ -23,6 +19,13 @@ const ingredients = ref([])
 const loading = ref(true)
 const detailLoading = ref(false)
 const error = ref('')
+const userAlbums = ref([])
+const loadingUserAlbums = ref(false)
+const fridgePickerRecipe = ref(null)
+const fridgePickerError = ref('')
+const fridgePickerTrigger = ref(null)
+const fridgePickerCloseButton = ref(null)
+const addingRecipeToAlbumId = ref(null)
 const reviewForm = ref({ rating: 5, comment: '' })
 const isSubmittingReview = ref(false)
 const isDeletingReview = ref(false)
@@ -47,20 +50,22 @@ watch(currentUserReview, (review) => {
     : { rating: 5, comment: '' }
 })
 
-const recipeImages = {
-  1: pineappleVodkaImage,
-  2: rumSunriseImage,
-  3: limeGrenadineFizzImage,
-  4: tropicalRumCoolerImage,
-  5: fiveIngredientPunchImage,
-  6: milkshakeImage,
-  7: milkshakeImage,
-  8: milkshakeImage,
-  9: mojitoImage,
-  10: cappuccinoImage,
-}
+onMounted(async () => {
+  await initializeAuth()
+  await loadRecipes()
 
-onMounted(loadRecipes)
+  if (route.query.recipe === undefined) return
+
+  const requestedRecipeId = Number(route.query.recipe)
+  if (!Number.isSafeInteger(requestedRecipeId) || requestedRecipeId < 1) {
+    error.value = 'Invalid recipe link.'
+    return
+  }
+
+  const recipe = recipes.value.find((item) => Number(item.recipe_id) === requestedRecipeId)
+  if (recipe) openRecipe(recipe)
+  else if (!error.value) error.value = 'Recipe not found.'
+})
 
 async function loadRecipes() {
   loading.value = true
@@ -80,20 +85,78 @@ async function loadRecipes() {
   }
 }
 
-function normalizeRecipe(recipe) {
-  const photoUrl = recipe.photo_url
+async function loadUserAlbums() {
+  if (!currentUser.value) {
+    userAlbums.value = []
+    return
+  }
 
+  loadingUserAlbums.value = true
+  fridgePickerError.value = ''
+  try {
+    userAlbums.value = await apiGet('/albumsapi')
+  } catch (requestError) {
+    fridgePickerError.value = requestError.message
+  } finally {
+    loadingUserAlbums.value = false
+  }
+}
+
+function normalizeRecipe(recipe) {
   return {
     ...recipe,
-    image: photoUrl?.startsWith('http') && !photoUrl.includes('example.com')
-      ? photoUrl
-      : recipeImages[recipe.recipe_id] || '',
+    image: getRecipeImage(recipe),
     averageRating: recipe.averageRating == null ? null : Number(recipe.averageRating),
     reviewCount: Number(recipe.reviewCount || 0),
     ingredients: recipe.ingredients || [],
     preparationSteps: recipe.preparationSteps || [],
     reviews: recipe.reviews || [],
   }
+}
+
+async function openFridgePicker(recipe, event) {
+  fridgePickerTrigger.value = event.currentTarget
+  fridgePickerRecipe.value = recipe
+  fridgePickerError.value = ''
+  if (currentUser.value) await loadUserAlbums()
+  await nextTick()
+  fridgePickerCloseButton.value?.focus()
+}
+
+function closeFridgePicker() {
+  if (addingRecipeToAlbumId.value !== null) return
+  fridgePickerRecipe.value = null
+  nextTick(() => fridgePickerTrigger.value?.focus())
+}
+
+async function addRecipeToAlbum(album) {
+  const recipe = fridgePickerRecipe.value
+  if (!recipe || !currentUser.value || addingRecipeToAlbumId.value !== null) return
+
+  const albumId = album.album_id
+  addingRecipeToAlbumId.value = albumId
+  fridgePickerError.value = ''
+  try {
+    await apiRequest(`/albumsapi/${albumId}/recipes`, {
+      method: 'POST',
+      body: { recipe_id: recipe.recipe_id },
+    })
+    const targetAlbum = userAlbums.value.find((item) => item.album_id === albumId)
+    if (targetAlbum && !targetAlbum.recipes.some((item) => item.recipe_id === recipe.recipe_id)) {
+      targetAlbum.recipes.push(recipe)
+    }
+    fridgePickerRecipe.value = null
+    await nextTick()
+    fridgePickerTrigger.value?.focus()
+  } catch (requestError) {
+    fridgePickerError.value = requestError.message
+  } finally {
+    addingRecipeToAlbumId.value = null
+  }
+}
+
+function albumContainsRecipe(album, recipeId) {
+  return album.recipes.some((recipe) => Number(recipe.recipe_id) === Number(recipeId))
 }
 
 const filteredRecipes = computed(() => {
@@ -170,6 +233,7 @@ function closeRecipe() {
   error.value = ''
   reviewError.value = ''
   reviewMessage.value = ''
+  if (route.query.recipe !== undefined) router.replace({ name: 'recipes' })
 }
 
 async function submitReview() {
@@ -335,40 +399,50 @@ async function deleteReview() {
               v-for="recipe in (expandedSections[section.id] ? section.recipes : section.recipes.slice(0, 10))"
               :key="recipe.recipe_id"
               class="recipe-card"
-              role="button"
-              tabindex="0"
-              :aria-label="`View recipe: ${recipe.title}`"
-              @click="openRecipe(recipe)"
-              @keydown.enter="openRecipe(recipe)"
-              @keydown.space.prevent="openRecipe(recipe)"
             >
-              <img v-if="recipe.image" class="recipe-image" :src="recipe.image" :alt="recipe.title">
-              <div v-else class="recipe-image recipe-image-placeholder" aria-hidden="true">
-                Recipe photo
+              <div
+                class="recipe-card-main"
+                role="button"
+                tabindex="0"
+                :aria-label="`View recipe: ${recipe.title}`"
+                @click="openRecipe(recipe)"
+                @keydown.enter="openRecipe(recipe)"
+                @keydown.space.prevent="openRecipe(recipe)"
+              >
+                <img v-if="recipe.image" class="recipe-image" :src="recipe.image" :alt="recipe.title">
+                <div v-else class="recipe-image recipe-image-placeholder" aria-hidden="true">
+                  Recipe photo
+                </div>
+                <div class="recipe-card-content">
+                  <p class="recipe-creator">By {{ recipe.creator }}</p>
+                  <h3>{{ recipe.title }}</h3>
+                  <p class="recipe-description">{{ recipe.description }}</p>
+                  <p class="recipe-rating">
+                    <template v-if="recipe.reviewCount">
+                      <span class="rating-stars" aria-hidden="true">★</span>
+                      {{ recipe.averageRating.toFixed(1) }} ·
+                      {{ recipe.reviewCount }} {{ recipe.reviewCount === 1 ? 'review' : 'reviews' }}
+                    </template>
+                    <template v-else>No reviews yet</template>
+                  </p>
+                  <p v-if="recipe.preparation_time" class="recipe-time">
+                    {{ Math.ceil(recipe.preparation_time / 60) }} min
+                  </p>
+                  <ul class="ingredient-list" aria-label="Ingredients">
+                    <li
+                      v-for="ingredient in recipe.ingredients"
+                      :key="ingredient.ingredient_id"
+                    >
+                      {{ ingredient.ingredient_name }}
+                    </li>
+                  </ul>
+                </div>
               </div>
-              <div class="recipe-card-content">
-                <p class="recipe-creator">By {{ recipe.creator }}</p>
-                <h3>{{ recipe.title }}</h3>
-                <p class="recipe-description">{{ recipe.description }}</p>
-                <p class="recipe-rating">
-                  <template v-if="recipe.reviewCount">
-                    <span class="rating-stars" aria-hidden="true">★</span>
-                    {{ recipe.averageRating.toFixed(1) }} ·
-                    {{ recipe.reviewCount }} {{ recipe.reviewCount === 1 ? 'review' : 'reviews' }}
-                  </template>
-                  <template v-else>No reviews yet</template>
-                </p>
-                <p v-if="recipe.preparation_time" class="recipe-time">
-                  {{ Math.ceil(recipe.preparation_time / 60) }} min
-                </p>
-                <ul class="ingredient-list" aria-label="Ingredients">
-                  <li
-                    v-for="ingredient in recipe.ingredients"
-                    :key="ingredient.ingredient_id"
-                  >
-                    {{ ingredient.ingredient_name }}
-                  </li>
-                </ul>
+              <div class="recipe-card-actions">
+                <FridgeIconButton
+                  :label="`Add ${recipe.title} to a fridge`"
+                  @click="openFridgePicker(recipe, $event)"
+                />
               </div>
             </article>
           </div>
@@ -394,6 +468,10 @@ async function deleteReview() {
           <div class="detail-heading-row">
             <div class="detail-title-field">
               <h1>{{ selectedRecipe.title }}</h1>
+              <FridgeIconButton
+                :label="`Add ${selectedRecipe.title} to a fridge`"
+                @click="openFridgePicker(selectedRecipe, $event)"
+              />
             </div>
             <div class="detail-preparation-field">
               <p>
@@ -568,6 +646,95 @@ async function deleteReview() {
         </button>
       </template>
     </ActionDialog>
+
+    <div
+      v-if="fridgePickerRecipe"
+      class="fridge-picker-overlay"
+      @click.self="closeFridgePicker"
+      @keydown.esc.prevent="closeFridgePicker"
+    >
+      <section
+        class="fridge-picker-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fridge-picker-title"
+        aria-describedby="fridge-picker-description"
+      >
+        <div class="fridge-picker-header">
+          <div>
+            <p class="fridge-picker-eyebrow">Save recipe</p>
+            <h2 id="fridge-picker-title">Choose a fridge</h2>
+          </div>
+          <button
+            ref="fridgePickerCloseButton"
+            class="fridge-picker-close"
+            type="button"
+            aria-label="Close fridge selection"
+            :disabled="addingRecipeToAlbumId !== null"
+            @click="closeFridgePicker"
+          >
+            ×
+          </button>
+        </div>
+        <p id="fridge-picker-description" class="fridge-picker-description">
+          Add <strong>{{ fridgePickerRecipe.title }}</strong> to one of your fridges.
+        </p>
+
+        <p v-if="!currentUser" class="fridge-picker-empty">
+          Sign in to save recipes to your fridges.
+          <RouterLink to="/users">Sign in</RouterLink>
+        </p>
+        <template v-else-if="fridgePickerError">
+          <p class="fridge-picker-error" role="alert">{{ fridgePickerError }}</p>
+          <button
+            class="fridge-picker-retry"
+            type="button"
+            :disabled="loadingUserAlbums"
+            @click="loadUserAlbums"
+          >
+            Try again
+          </button>
+        </template>
+        <p v-else-if="loadingUserAlbums" class="fridge-picker-empty" role="status">
+          Loading your fridges…
+        </p>
+        <div v-else-if="userAlbums.length" class="fridge-picker-options">
+          <button
+            v-for="album in userAlbums"
+            :key="album.album_id"
+            class="fridge-picker-option"
+            type="button"
+            :disabled="addingRecipeToAlbumId !== null || albumContainsRecipe(album, fridgePickerRecipe.recipe_id)"
+            @click="addRecipeToAlbum(album)"
+          >
+            <span class="fridge-picker-color" :style="{ backgroundColor: album.color }"></span>
+            <span class="fridge-picker-option-copy">
+              <span class="fridge-picker-option-name">{{ album.name }}</span>
+              <span class="fridge-picker-option-count">
+                {{ albumContainsRecipe(album, fridgePickerRecipe.recipe_id)
+                  ? 'Already in this fridge'
+                  : `${album.recipes.length} ${album.recipes.length === 1 ? 'recipe' : 'recipes'}` }}
+              </span>
+            </span>
+            <span class="fridge-picker-option-action">
+              {{ addingRecipeToAlbumId === album.album_id ? 'Adding…' : 'Choose' }}
+            </span>
+          </button>
+        </div>
+        <div v-else class="fridge-picker-empty">
+          <p>You don't have any fridges yet.</p>
+          <RouterLink to="/albums">Create a fridge</RouterLink>
+        </div>
+        <button
+          class="fridge-picker-cancel"
+          type="button"
+          :disabled="addingRecipeToAlbumId !== null"
+          @click="closeFridgePicker"
+        >
+          Cancel
+        </button>
+      </section>
+    </div>
   </main>
 </template>
 
@@ -678,21 +845,31 @@ async function deleteReview() {
 }
 
 .recipe-card {
+  display: flex;
+  flex-direction: column;
   flex: 0 0 320px;
   overflow: hidden;
-  cursor: pointer;
   border-radius: 10px;
   background-color: var(--surface);
   box-shadow: var(--header-shadow);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.recipe-card:hover,
-.recipe-card:focus-visible {
+.recipe-card:hover {
   transform: translateY(-4px);
   box-shadow: 0 8px 22px rgb(0 0 0 / 16%);
   outline: 2px solid var(--button);
   outline-offset: 2px;
+}
+
+.recipe-card-main {
+  flex: 1;
+  cursor: pointer;
+}
+
+.recipe-card-main:focus-visible {
+  outline: 3px solid var(--button);
+  outline-offset: -3px;
 }
 
 .recipe-image {
@@ -704,6 +881,12 @@ async function deleteReview() {
 
 .recipe-card-content {
   padding: 20px;
+}
+
+.recipe-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 20px 16px;
 }
 
 .recipe-creator,
@@ -847,6 +1030,9 @@ async function deleteReview() {
 }
 
 .detail-title-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   min-width: 0;
   flex: 1;
 }
@@ -874,6 +1060,8 @@ async function deleteReview() {
 }
 
 .detail-title-field h1 {
+  min-width: 0;
+  flex: 1;
   margin: 0;
   font-family: "Press Start 2P", "Terminal", "Courier New", monospace;
   font-size: clamp(22px, 3vw, 32px);
@@ -1204,15 +1392,195 @@ async function deleteReview() {
   color: #b42318;
 }
 
+.fridge-picker-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 55%);
+}
+
+.fridge-picker-dialog {
+  box-sizing: border-box;
+  width: min(100%, 560px);
+  max-height: min(90vh, 760px);
+  overflow-y: auto;
+  padding: clamp(22px, 5vw, 32px);
+  border: 1px solid color-mix(in srgb, var(--nav-text) 18%, transparent);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 28%);
+}
+
+.fridge-picker-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.fridge-picker-eyebrow {
+  margin: 0 0 8px;
+  color: var(--button);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fridge-picker-header h2 {
+  margin: 0;
+  font-size: clamp(21px, 5vw, 28px);
+}
+
+.fridge-picker-close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--nav-text) 24%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fridge-picker-description {
+  margin: 18px 0;
+  color: var(--nav-text);
+  line-height: 1.5;
+}
+
+.fridge-picker-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fridge-picker-option {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--nav-text) 18%, transparent);
+  border-radius: 9px;
+  background: var(--page-bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fridge-picker-option:hover:not(:disabled) {
+  border-color: var(--button);
+}
+
+.fridge-picker-option:disabled {
+  cursor: default;
+  opacity: 0.68;
+}
+
+.fridge-picker-color {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border: 1px solid rgb(0 0 0 / 30%);
+  border-radius: 5px;
+}
+
+.fridge-picker-option-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fridge-picker-option-name {
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.fridge-picker-option-count {
+  color: var(--nav-text);
+  font-size: 13px;
+}
+
+.fridge-picker-option-action {
+  flex: 0 0 auto;
+  color: var(--button);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.fridge-picker-empty,
+.fridge-picker-error {
+  margin: 16px 0;
+  color: var(--nav-text);
+  line-height: 1.5;
+}
+
+.fridge-picker-empty a {
+  color: var(--button);
+  font-weight: 700;
+}
+
+.fridge-picker-error {
+  color: #b42318;
+}
+
+.fridge-picker-retry,
+.fridge-picker-cancel {
+  min-height: 42px;
+  padding: 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--nav-text) 30%, transparent);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fridge-picker-retry:disabled,
+.fridge-picker-cancel:disabled,
+.fridge-picker-close:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.fridge-picker-cancel {
+  display: block;
+  margin: 18px 0 0 auto;
+}
+
+.fridge-picker-option:focus-visible,
+.fridge-picker-close:focus-visible,
+.fridge-picker-retry:focus-visible,
+.fridge-picker-cancel:focus-visible {
+  outline: 3px solid var(--button);
+  outline-offset: 2px;
+}
+
 @media (max-width: 600px) {
   .detail-heading-row {
     flex-direction: column;
     gap: 14px;
   }
 
+  .detail-title-field {
+    width: 100%;
+  }
+
   .detail-preparation-field {
-    margin-left: 0;
-    text-align: left;
+    margin-left: auto;
+    text-align: right;
   }
 
   .review-actions {
@@ -1222,6 +1590,10 @@ async function deleteReview() {
   .review-submit,
   .review-delete-button {
     width: 100%;
+  }
+
+  .fridge-picker-overlay {
+    padding: 12px;
   }
 }
 

@@ -2,26 +2,24 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
+import FridgeColorPicker from './FridgeColorPicker.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
+import { getRecipeImage } from './recipeImages.js'
 
 const albums = ref([])
 const albumName = ref('')
-const albumColor = ref('#f4a261')
-const recipeToAdd = ref('')
+const albumColor = ref('#f57c00')
 const selectedAlbumId = ref(null)
 const selectedAlbum = computed(() => (
   albums.value.find((album) => album.album_id === selectedAlbumId.value) ?? null
-))
-const availableRecipes = computed(() => (
-  myRecipes.value.filter((recipe) => (
-    !selectedAlbum.value?.recipes.some((item) => item.recipe_id === recipe.recipe_id)
-  ))
 ))
 const myRecipes = ref([])
 const ingredients = ref([])
 const loadingRecipes = ref(false)
 const isSavingRecipe = ref(false)
+const changingAlbumColorId = ref(null)
+const removingRecipeKey = ref('')
 const recipeError = ref('')
 const recipeMessage = ref('')
 const editingRecipeId = ref(null)
@@ -249,7 +247,10 @@ async function confirmDeletion() {
       await apiRequest(`/albumsapi/${album.album_id}`, { method: 'DELETE' })
       albums.value = albums.value.filter((item) => item.album_id !== album.album_id)
       selectedAlbumId.value = null
-      recipeToAdd.value = ''
+      pendingDeletion.value = null
+      await nextTick()
+      fridgesHeading.value?.focus()
+      return
     }
     deletionComplete.value = true
     await nextTick()
@@ -285,43 +286,47 @@ async function createAlbum() {
 
 function openAlbum(album) {
   selectedAlbumId.value = selectedAlbumId.value === album.album_id ? null : album.album_id
-  recipeToAdd.value = ''
 }
 
-async function addRecipeToAlbum() {
-  if (!selectedAlbum.value || !recipeToAdd.value) return
-  const recipeId = Number(recipeToAdd.value)
+async function updateAlbumColor(album, color) {
+  if (changingAlbumColorId.value !== null || album.color === color) return
+
+  changingAlbumColorId.value = album.album_id
   recipeError.value = ''
-  recipeMessage.value = ''
   try {
-    await apiRequest(`/albumsapi/${selectedAlbum.value.album_id}/recipes`, {
-      method: 'POST',
-      body: { recipe_id: recipeId },
+    await apiRequest(`/albumsapi/${album.album_id}`, {
+      method: 'PUT',
+      body: { color },
     })
-    const recipe = myRecipes.value.find((item) => item.recipe_id === recipeId)
-    if (recipe) selectedAlbum.value.recipes.push(recipe)
-    recipeToAdd.value = ''
-    recipeMessage.value = 'Recipe added to this fridge.'
+    const updatedAlbum = albums.value.find((item) => item.album_id === album.album_id)
+    if (updatedAlbum) updatedAlbum.color = color
   } catch (error) {
     recipeError.value = error.message
+  } finally {
+    changingAlbumColorId.value = null
   }
 }
 
 async function removeRecipeFromAlbum(recipe) {
-  if (!selectedAlbum.value) return
+  const album = selectedAlbum.value
+  if (!album || removingRecipeKey.value) return
+  const removalKey = `${album.album_id}:${recipe.recipe_id}`
+  removingRecipeKey.value = removalKey
   recipeError.value = ''
   recipeMessage.value = ''
   try {
     await apiRequest(
-      `/albumsapi/${selectedAlbum.value.album_id}/recipes/${recipe.recipe_id}`,
+      `/albumsapi/${album.album_id}/recipes/${recipe.recipe_id}`,
       { method: 'DELETE' },
     )
-    selectedAlbum.value.recipes = selectedAlbum.value.recipes.filter(
+    album.recipes = album.recipes.filter(
       (item) => item.recipe_id !== recipe.recipe_id,
     )
     recipeMessage.value = `"${recipe.title}" was removed from this fridge.`
   } catch (error) {
     recipeError.value = error.message
+  } finally {
+    removingRecipeKey.value = ''
   }
 }
 
@@ -368,7 +373,7 @@ async function removeRecipeFromAlbum(recipe) {
 
         <label class="album-color-field">
           <span>Pick a color</span>
-          <input v-model="albumColor" type="color" aria-label="Fridge color">
+          <FridgeColorPicker v-model="albumColor" label="Pick fridge color" />
         </label>
 
         <button class="create-album-button" type="submit">+ Create a fridge</button>
@@ -408,56 +413,69 @@ async function removeRecipeFromAlbum(recipe) {
         <div class="selected-album-heading">
           <span class="selected-album-swatch" :style="{ backgroundColor: selectedAlbum.color }"></span>
           <h3>{{ selectedAlbum.name }}</h3>
+          <FridgeColorPicker
+            :model-value="selectedAlbum.color"
+            :disabled="isDeleting || changingAlbumColorId === selectedAlbum.album_id"
+            :label="`Change color of ${selectedAlbum.name}`"
+            @select="updateAlbumColor(selectedAlbum, $event)"
+          />
         </div>
-        <form class="add-to-album-form" @submit.prevent="addRecipeToAlbum">
-          <label class="album-name-field">
-            <span>Add one of your recipes</span>
-            <select v-model="recipeToAdd" :disabled="!availableRecipes.length" required>
-              <option value="" disabled>
-                {{ availableRecipes.length ? 'Select a published recipe' : 'All your recipes are already here' }}
-              </option>
-              <option
-                v-for="recipe in availableRecipes"
-                :key="recipe.recipe_id"
-                :value="recipe.recipe_id"
-              >
-                {{ recipe.title }}
-              </option>
-            </select>
-          </label>
-          <button
-            class="create-album-button"
-            type="submit"
-            :disabled="!recipeToAdd || !availableRecipes.length"
-          >
-            Add recipe
-          </button>
-        </form>
 
-        <div v-if="selectedAlbum.recipes.length" class="album-recipe-list">
+        <div v-if="selectedAlbum.recipes.length" class="my-recipe-grid album-recipe-list">
           <article
             v-for="recipe in selectedAlbum.recipes"
             :key="recipe.recipe_id"
-            class="album-recipe-item"
+            class="my-recipe-card"
           >
-            <div>
-              <h4>{{ recipe.title }}</h4>
-              <p>
-                {{ recipe.category }}
-                <template v-if="recipe.glass_name"> · {{ recipe.glass_name }}</template>
-                <template v-if="recipe.capacity_cl"> · {{ recipe.capacity_cl }} cl</template>
-              </p>
+            <RouterLink
+              class="album-recipe-link"
+              :to="{ name: 'recipes', query: { recipe: recipe.recipe_id } }"
+              :aria-label="`View recipe: ${recipe.title}`"
+            >
+              <img
+                v-if="getRecipeImage(recipe)"
+                class="my-recipe-image"
+                :src="getRecipeImage(recipe)"
+                :alt="recipe.title"
+              >
+              <div v-else class="my-recipe-image" aria-hidden="true">Recipe photo</div>
+              <div class="my-recipe-content">
+                <p class="my-recipe-category">{{ recipe.category }}</p>
+                <h3>{{ recipe.title }}</h3>
+                <p>{{ recipe.description || 'No description provided.' }}</p>
+                <p class="my-recipe-meta">
+                  <template v-if="recipe.glass_name">{{ recipe.glass_name }}</template>
+                  <span
+                    v-if="recipe.glass_name && recipe.capacity_cl"
+                    aria-hidden="true"
+                  > · </span>
+                  <template v-if="recipe.capacity_cl">{{ recipe.capacity_cl }} cl</template>
+                  <template v-if="!recipe.glass_name && !recipe.capacity_cl">Glass not specified</template>
+                </p>
+              </div>
+            </RouterLink>
+            <div class="album-recipe-actions">
+              <button
+                type="button"
+                class="remove-from-album-button"
+                :aria-label="`Remove ${recipe.title} from this fridge`"
+                :disabled="removingRecipeKey !== '' || isDeleting"
+                @click="removeRecipeFromAlbum(recipe)"
+              >
+                {{ removingRecipeKey === `${selectedAlbum.album_id}:${recipe.recipe_id}`
+                  ? 'Removing…'
+                  : 'Remove from fridge' }}
+              </button>
             </div>
-            <button type="button" class="remove-from-album-button" @click="removeRecipeFromAlbum(recipe)">
-              Remove
-            </button>
           </article>
         </div>
-        <p v-else class="album-empty-content">This fridge is empty. Add one of your published recipes above.</p>
+        <p v-else class="album-empty-content">
+          This fridge is empty. Browse <RouterLink to="/recipes">all recipes</RouterLink> and use the fridge icon on a recipe card.
+        </p>
         <button
           class="remove-button"
           type="button"
-          :disabled="isDeleting"
+          :disabled="isDeleting || changingAlbumColorId !== null || removingRecipeKey !== ''"
           @click="requestDeletion('album', selectedAlbum, $event)"
         >
           Remove this fridge
@@ -788,34 +806,7 @@ async function removeRecipeFromAlbum(recipe) {
   font: inherit;
 }
 
-.album-color-field input {
-  width: 54px;
-  height: 44px;
-  padding: 3px;
-  border: 1px solid var(--nav-text);
-  border-radius: 6px;
-  background-color: var(--page-bg);
-  cursor: pointer;
-}
-
-.create-album-button,
-.remove-button {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 18px;
-  border: 1px solid var(--button);
-  border-radius: 6px;
-  background-color: var(--button);
-  color: #ffffff;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-.remove-button {
+.create-album-button {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
@@ -832,11 +823,29 @@ async function removeRecipeFromAlbum(recipe) {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.create-album-button:hover,
-.remove-button:hover {
+.create-album-button:hover {
   border-color: var(--button-hover);
   background-color: var(--button-hover);
   color: var(--text);
+}
+
+.remove-button {
+  margin-top: 24px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid #b42318;
+  border-radius: 6px;
+  background-color: #b42318;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.remove-button:hover:not(:disabled) {
+  border-color: #8f1c13;
+  background-color: #8f1c13;
 }
 
 .create-album-button:disabled {
@@ -869,6 +878,11 @@ async function removeRecipeFromAlbum(recipe) {
 .fridge-card-selected {
   transform: translateY(-4px);
   box-shadow: 0 10px 0 color-mix(in srgb, var(--fridge-color), #000 24%), 0 16px 24px rgb(0 0 0 / 14%);
+}
+
+.fridge-card-selected {
+  outline: 3px solid #000;
+  outline-offset: 4px;
 }
 
 .fridge-top,
@@ -985,19 +999,86 @@ async function removeRecipeFromAlbum(recipe) {
 }
 
 .selected-album-heading h3 {
+  min-width: 0;
+  flex: 1;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .selected-album-swatch {
   width: 20px;
   height: 20px;
+  flex: 0 0 auto;
   border: 1px solid rgb(0 0 0 / 15%);
   border-radius: 50%;
+}
+
+.album-recipe-list {
+  margin-top: 24px;
+}
+
+.album-recipe-link {
+  display: block;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.album-recipe-link:focus-visible {
+  outline: 3px solid var(--button);
+  outline-offset: -3px;
+}
+
+.album-recipe-link:hover h3 {
+  color: var(--button);
+}
+
+.album-recipe-actions {
+  display: flex;
+  padding: 0 18px 18px;
+}
+
+.remove-from-album-button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #b42318;
+  border-radius: 6px;
+  background: transparent;
+  color: #b42318;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.remove-from-album-button:hover:not(:disabled) {
+  background: #b42318;
+  color: #fff;
+}
+
+.remove-from-album-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 
 .selected-album > p {
   margin: 12px 0;
   color: var(--nav-text);
+}
+
+.album-empty-content {
+  line-height: 1.5;
+}
+
+.album-empty-content a {
+  color: var(--button);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.remove-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 
 .share-link {
@@ -1280,6 +1361,14 @@ async function removeRecipeFromAlbum(recipe) {
 
   .create-album-button {
     flex: 1;
+  }
+
+  .selected-album {
+    padding: 20px;
+  }
+
+  .selected-album-heading {
+    flex-wrap: wrap;
   }
 
   .section-heading {

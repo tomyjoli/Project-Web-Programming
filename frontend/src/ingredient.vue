@@ -9,6 +9,21 @@ const ingredients = ref([])
 const loading = ref(true)
 const error = ref('')
 
+const allergenIconDefinitions = [
+  { id: 'egg', keywords: ['egg', 'eggs', 'oeuf', 'oeufs'] },
+  { id: 'milk', keywords: ['milk', 'dairy', 'lait'] },
+  { id: 'mustard', keywords: ['mustard', 'moutarde'] },
+  { id: 'peanut', keywords: ['peanut', 'peanuts', 'arachide', 'arachides'] },
+  { id: 'tree-nuts', keywords: ['tree nut', 'nuts', 'almond', 'hazelnut', 'walnut', 'cashew', 'pistachio', 'noix'] },
+  { id: 'shellfish', keywords: ['shellfish', 'shrimp', 'prawn', 'crab', 'lobster', 'crustacean'] },
+  { id: 'fish', keywords: ['fish', 'poisson'] },
+  { id: 'sesame', keywords: ['sesame', 'sésame'] },
+  { id: 'soy', keywords: ['soy', 'soya', 'soybean', 'soja'] },
+  { id: 'sulphites', keywords: ['sulphite', 'sulfite', 'sulfur dioxide'] },
+  { id: 'wheat', keywords: ['wheat', 'blé'] },
+  { id: 'gluten', keywords: ['gluten'] },
+]
+
 const categories = computed(() => [...new Set(
   ingredients.value.map((ingredient) => ingredient.category_name),
 )].sort((first, second) => first.localeCompare(second)))
@@ -32,6 +47,24 @@ const filteredIngredients = computed(() => {
     })
     .sort((first, second) => first.ingredient_name.localeCompare(second.ingredient_name))
 })
+
+function getAllergenIndicators(value) {
+  if (!value) return []
+
+  return String(value)
+    .split(/[,;|]|\s+and\s+/i)
+    .map((label) => label.trim())
+    .filter(Boolean)
+    .map((label) => {
+      const normalizedLabel = label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      const definition = allergenIconDefinitions.find(({ keywords }) => (
+        keywords.some((keyword) => normalizedLabel.includes(
+          keyword.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+        ))
+      ))
+      return { label, iconId: definition?.id ?? null }
+    })
+}
 
 onMounted(loadIngredients)
 
@@ -125,13 +158,30 @@ async function loadIngredients() {
             </div>
 
             <p v-if="ingredient.alcohol_degree" class="ingredient-detail">
-              {{ ingredient.alcohol_degree }}% alcohol
+              {{ ingredient.alcohol_degree }}%
             </p>
-            <p v-else class="ingredient-detail">Non-alcoholic</p>
+            <p v-else class="ingredient-detail">0%</p>
 
-            <p class="ingredient-detail">
-              {{ ingredient.allergens ? `Allergen: ${ingredient.allergens}` : 'No listed allergen' }}
-            </p>
+            <div
+              class="allergen-indicators"
+              :aria-label="ingredient.allergens ? `Allergens: ${ingredient.allergens}` : undefined"
+              :aria-hidden="!ingredient.allergens"
+            >
+              <template
+                v-for="(allergen, index) in getAllergenIndicators(ingredient.allergens)"
+                :key="`${allergen.label}-${index}`"
+              >
+                <span
+                  v-if="allergen.iconId"
+                  class="allergen-icon"
+                  :class="`allergen-icon--${allergen.iconId}`"
+                  role="img"
+                  :aria-label="`Allergen: ${allergen.label}`"
+                  :title="allergen.label"
+                ></span>
+                <span v-else class="unknown-allergen">{{ allergen.label }}</span>
+              </template>
+            </div>
 
             <p v-if="ingredient.average_price !== null" class="ingredient-price">
               {{ Number(ingredient.average_price).toFixed(2) }}
@@ -282,6 +332,80 @@ async function loadIngredients() {
 .ingredient-price {
   font-weight: 600;
   white-space: nowrap;
+}
+
+.allergen-indicators {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.allergen-icon {
+  display: inline-block;
+  width: 40px;
+  height: 32px;
+  background-image: url('../assets/allergen-icons.png');
+  background-repeat: no-repeat;
+  background-size: 400% auto;
+}
+
+.allergen-icon--egg {
+  background-position: 0 0;
+}
+
+.allergen-icon--milk {
+  background-position: 33.333% 0;
+}
+
+.allergen-icon--mustard {
+  background-position: 66.667% 0;
+}
+
+.allergen-icon--peanut {
+  background-position: 100% 0;
+}
+
+.allergen-icon--tree-nuts {
+  background-position: 0 46%;
+}
+
+.allergen-icon--shellfish {
+  background-position: 33.333% 46%;
+}
+
+.allergen-icon--fish {
+  background-position: 66.667% 46%;
+}
+
+.allergen-icon--sesame {
+  background-position: 100% 46%;
+}
+
+.allergen-icon--soy {
+  background-position: 0 92%;
+}
+
+.allergen-icon--sulphites {
+  background-position: 33.333% 92%;
+}
+
+.allergen-icon--wheat {
+  background-position: 66.667% 92%;
+}
+
+.allergen-icon--gluten {
+  background-position: 100% 92%;
+}
+
+.unknown-allergen {
+  padding: 5px 9px;
+  border-radius: 14px;
+  background-color: var(--page-bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .legality-status {

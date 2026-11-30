@@ -6,8 +6,22 @@ const { positiveInteger } = require('../utils/validation');
 const router = express.Router();
 router.use(requireAuth);
 
+const FRIDGE_COLORS = new Set([
+    '#e53935',
+    '#1e88e5',
+    '#43a047',
+    '#00bcd4',
+    '#8e44ad',
+    '#fdd835',
+    '#f57c00',
+    '#ec407a',
+    '#8d6e63',
+    '#9e9e9e',
+    '#ffffff',
+]);
+
 function validColor(color) {
-    return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color);
+    return typeof color === 'string' && FRIDGE_COLORS.has(color);
 }
 
 router.get('/', async (req, res) => {
@@ -45,13 +59,13 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    const color = req.body?.color ?? '#f4a261';
+    const color = req.body?.color ?? '#f57c00';
     const errors = [];
     if (!name || name.length > 40) {
         errors.push('Album name is required and must be 40 characters or fewer.');
     }
     if (!validColor(color)) {
-        errors.push('Album color must be a hexadecimal color such as #f4a261.');
+        errors.push('Choose one of the available fridge colors.');
     }
     if (errors.length) {
         return res.status(400).json({ error: errors[0], details: errors });
@@ -75,6 +89,36 @@ router.post('/', async (req, res) => {
         }
         console.error('Unable to create album:', error.code || error.message);
         return res.status(500).json({ error: 'Unable to create album.' });
+    }
+});
+
+router.put('/:albumId', async (req, res) => {
+    const albumId = positiveInteger(req.params.albumId);
+    const { color } = req.body ?? {};
+    if (!albumId) {
+        return res.status(400).json({ error: 'Album id must be a positive integer.' });
+    }
+    if (!validColor(color)) {
+        return res.status(400).json({ error: 'Choose one of the available fridge colors.' });
+    }
+
+    try {
+        const [albums] = await db.execute(
+            'SELECT album_id FROM ALBUM WHERE album_id = ? AND user_id = ?',
+            [albumId, req.session.userId],
+        );
+        if (!albums.length) {
+            return res.status(404).json({ error: 'Album not found.' });
+        }
+
+        await db.execute(
+            'UPDATE ALBUM SET color = ? WHERE album_id = ? AND user_id = ?',
+            [color, albumId, req.session.userId],
+        );
+        return res.json({ success: true, album_id: albumId, color });
+    } catch (error) {
+        console.error('Unable to update album color:', error.code || error.message);
+        return res.status(500).json({ error: 'Unable to update album color.' });
     }
 });
 
@@ -116,11 +160,11 @@ router.post('/:albumId/recipes', async (req, res) => {
         }
 
         const [recipes] = await db.execute(
-            'SELECT recipe_id FROM RECIPE WHERE recipe_id = ? AND user_id = ?',
-            [recipeId, req.session.userId],
+            'SELECT recipe_id FROM RECIPE WHERE recipe_id = ?',
+            [recipeId],
         );
         if (!recipes.length) {
-            return res.status(404).json({ error: 'Recipe not found in your account.' });
+            return res.status(404).json({ error: 'Recipe not found.' });
         }
 
         await db.execute(
