@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
 import FridgeIconButton from './FridgeIconButton.vue'
+import RecipeCard from './RecipeCard.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
 import { getRecipeImage } from './recipeImages.js'
@@ -329,7 +330,7 @@ async function deleteReview() {
     <p v-if="loading" class="request-message" role="status">Loading recipes from the database…</p>
     <p v-if="error" class="request-message request-error" role="alert">{{ error }}</p>
 
-    <section v-if="!selectedRecipe" class="recipes-introduction">
+    <section v-if="!selectedRecipe" class="recipes-introduction page-introduction">
       <h1>Find your next favorite cocktail</h1>
       <p>Search recipes by name, creator, or ingredients you already have.</p>
     </section>
@@ -395,56 +396,22 @@ async function deleteReview() {
           </div>
 
           <div class="recipe-grid">
-            <article
+            <RecipeCard
               v-for="recipe in (expandedSections[section.id] ? section.recipes : section.recipes.slice(0, 10))"
               :key="recipe.recipe_id"
-              class="recipe-card"
+              class="recipe-list-card"
+              :recipe="recipe"
+              :image="recipe.image"
+              interactive
+              @open="openRecipe(recipe)"
             >
-              <div
-                class="recipe-card-main"
-                role="button"
-                tabindex="0"
-                :aria-label="`View recipe: ${recipe.title}`"
-                @click="openRecipe(recipe)"
-                @keydown.enter="openRecipe(recipe)"
-                @keydown.space.prevent="openRecipe(recipe)"
-              >
-                <img v-if="recipe.image" class="recipe-image" :src="recipe.image" :alt="recipe.title">
-                <div v-else class="recipe-image recipe-image-placeholder" aria-hidden="true">
-                  Recipe photo
-                </div>
-                <div class="recipe-card-content">
-                  <p class="recipe-creator">By {{ recipe.creator }}</p>
-                  <h3>{{ recipe.title }}</h3>
-                  <p class="recipe-description">{{ recipe.description }}</p>
-                  <p class="recipe-rating">
-                    <template v-if="recipe.reviewCount">
-                      <span class="rating-stars" aria-hidden="true">★</span>
-                      {{ recipe.averageRating.toFixed(1) }} ·
-                      {{ recipe.reviewCount }} {{ recipe.reviewCount === 1 ? 'review' : 'reviews' }}
-                    </template>
-                    <template v-else>No reviews yet</template>
-                  </p>
-                  <p v-if="recipe.preparation_time" class="recipe-time">
-                    {{ Math.ceil(recipe.preparation_time / 60) }} min
-                  </p>
-                  <ul class="ingredient-list" aria-label="Ingredients">
-                    <li
-                      v-for="ingredient in recipe.ingredients"
-                      :key="ingredient.ingredient_id"
-                    >
-                      {{ ingredient.ingredient_name }}
-                    </li>
-                  </ul>
-                </div>
-              </div>
-              <div class="recipe-card-actions">
+              <template #actions>
                 <FridgeIconButton
                   :label="`Add ${recipe.title} to a fridge`"
                   @click="openFridgePicker(recipe, $event)"
                 />
-              </div>
-            </article>
+              </template>
+            </RecipeCard>
           </div>
         </section>
       </div>
@@ -745,37 +712,6 @@ async function deleteReview() {
   color: var(--text);
 }
 
-.recipes-introduction {
-  margin-bottom: 32px;
-  text-align: center;
-}
-
-.recipes-introduction h1 {
-  margin: 0 0 16px;
-  font-family: "Press Start 2P", "Terminal", "Courier New", monospace;
-  font-size: clamp(22px, 4vw, 36px);
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-  text-shadow: 3px 3px 0 var(--button);
-}
-
-.recipes-introduction h1::before {
-  display: block;
-  margin-bottom: 8px;
-  font-family: sans-serif;
-  font-size: 32px;
-  letter-spacing: normal;
-  text-shadow: none;
-}
-
-.recipes-introduction p {
-  margin: 0;
-  color: var(--nav-text);
-  font-size: 16px;
-  line-height: 1.5;
-}
-
 .recipe-search {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr;
@@ -785,25 +721,6 @@ async function deleteReview() {
   border-radius: 10px;
   background-color: var(--surface);
   box-shadow: var(--header-shadow);
-}
-
-.search-field,
-.filter-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-weight: 600;
-}
-
-.search-field input,
-.filter-field select {
-  min-height: 42px;
-  padding: 8px 12px;
-  border: 1px solid var(--nav-text);
-  border-radius: 6px;
-  background-color: var(--page-bg);
-  color: var(--text);
-  font: inherit;
 }
 
 .recipe-sections {
@@ -844,84 +761,8 @@ async function deleteReview() {
   padding: 4px 4px 16px;
 }
 
-.recipe-card {
-  display: flex;
-  flex-direction: column;
+.recipe-list-card {
   flex: 0 0 320px;
-  overflow: hidden;
-  border-radius: 10px;
-  background-color: var(--surface);
-  box-shadow: var(--header-shadow);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.recipe-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 22px rgb(0 0 0 / 16%);
-  outline: 2px solid var(--button);
-  outline-offset: 2px;
-}
-
-.recipe-card-main {
-  flex: 1;
-  cursor: pointer;
-}
-
-.recipe-card-main:focus-visible {
-  outline: 3px solid var(--button);
-  outline-offset: -3px;
-}
-
-.recipe-image {
-  display: block;
-  width: 100%;
-  height: 220px;
-  object-fit: cover;
-}
-
-.recipe-card-content {
-  padding: 20px;
-}
-
-.recipe-card-actions {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 20px 16px;
-}
-
-.recipe-creator,
-.recipe-time {
-  color: var(--button);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.recipe-creator {
-  margin: 0 0 8px;
-}
-
-.recipe-card h3 {
-  margin: 0 0 10px;
-}
-
-.recipe-description {
-  min-height: 48px;
-  margin: 0 0 14px;
-  color: var(--nav-text);
-}
-
-.recipe-time {
-  margin: 0 0 12px;
-}
-
-.recipe-rating {
-  margin: 0 0 12px;
-  color: var(--nav-text);
-  font-size: 14px;
-}
-
-.rating-stars {
-  color: var(--button);
 }
 
 .ingredient-list {
@@ -1041,15 +882,6 @@ async function deleteReview() {
   flex: 0 0 auto;
   margin-left: auto;
   text-align: right;
-}
-
-.detail-label {
-  margin: 0 0 6px;
-  color: var(--button);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .detail-preparation-field > p:last-child {
@@ -1184,7 +1016,6 @@ async function deleteReview() {
   line-height: 1.6;
 }
 
-.recipe-image-placeholder,
 .detail-image-placeholder {
   display: grid;
   place-items: center;

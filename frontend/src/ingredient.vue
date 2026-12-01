@@ -89,7 +89,7 @@ async function loadIngredients() {
 
 <template>
   <main class="ingredients-page">
-    <section class="ingredients-introduction">
+    <section class="ingredients-introduction page-introduction">
       <h1>Find your ingredients</h1>
       <p>Browse and filter the ingredients available for your recipes.</p>
     </section>
@@ -212,37 +212,6 @@ async function loadIngredients() {
   color: var(--text);
 }
 
-.ingredients-introduction {
-  margin-bottom: 32px;
-  text-align: center;
-}
-
-.ingredients-introduction h1 {
-  margin: 0 0 16px;
-  font-family: "Press Start 2P", "Terminal", "Courier New", monospace;
-  font-size: clamp(22px, 4vw, 36px);
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-  text-shadow: 3px 3px 0 var(--button);
-}
-
-.ingredients-introduction h1::before {
-  display: block;
-  margin-bottom: 8px;
-  font-family: sans-serif;
-  font-size: 32px;
-  letter-spacing: normal;
-  text-shadow: none;
-}
-
-.ingredients-introduction p {
-  margin: 0;
-  color: var(--nav-text);
-  font-size: 16px;
-  line-height: 1.5;
-}
-
 .ingredient-search {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr;
@@ -252,25 +221,6 @@ async function loadIngredients() {
   border-radius: 10px;
   background-color: var(--surface);
   box-shadow: var(--header-shadow);
-}
-
-.search-field,
-.filter-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-weight: 600;
-}
-
-.search-field input,
-.filter-field select {
-  min-height: 42px;
-  padding: 8px 12px;
-  border: 1px solid var(--nav-text);
-  border-radius: 6px;
-  background-color: var(--page-bg);
-  color: var(--text);
-  font: inherit;
 }
 
 .results-count {

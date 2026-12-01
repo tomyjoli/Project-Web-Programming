@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
 import FridgeColorPicker from './FridgeColorPicker.vue'
+import RecipeCard from './RecipeCard.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
 import { getRecipeImage } from './recipeImages.js'
@@ -80,16 +81,16 @@ onMounted(async () => {
 })
 
 async function loadUserData() {
+  const userId = Number(currentUser.value.user_id)
   loadingRecipes.value = true
   recipeError.value = ''
   try {
-    const [recipes, allRecipes, availableIngredients, userAlbums] = await Promise.all([
-      apiGet('/recipesapi/recipes/mine'),
+    const [allRecipes, availableIngredients, userAlbums] = await Promise.all([
       apiGet('/recipesapi/recipes'),
       apiGet('/recipesapi/ingredients'),
       apiGet('/albumsapi'),
     ])
-    myRecipes.value = recipes
+    myRecipes.value = allRecipes.filter((recipe) => Number(recipe.user_id) === userId)
     ingredients.value = availableIngredients
     const recipesById = new Map(allRecipes.map((recipe) => [Number(recipe.recipe_id), recipe]))
     albums.value = userAlbums.map((album) => ({
@@ -431,52 +432,16 @@ async function removeRecipeFromAlbum(recipe) {
           />
         </div>
 
-        <div v-if="selectedAlbum.recipes.length" class="recipe-grid album-recipe-grid">
-          <article
+        <div v-if="selectedAlbum.recipes.length" class="album-recipe-grid">
+          <RecipeCard
             v-for="recipe in selectedAlbum.recipes"
             :key="recipe.recipe_id"
-            class="recipe-card"
+            class="album-recipe-card"
+            :recipe="recipe"
+            :image="getRecipeImage(recipe)"
+            :to="{ name: 'recipes', query: { recipe: recipe.recipe_id } }"
           >
-            <RouterLink
-              class="recipe-card-main album-recipe-link"
-              :to="{ name: 'recipes', query: { recipe: recipe.recipe_id } }"
-              :aria-label="`View recipe: ${recipe.title}`"
-            >
-              <img
-                v-if="getRecipeImage(recipe)"
-                class="recipe-image"
-                :src="getRecipeImage(recipe)"
-                :alt="recipe.title"
-              >
-              <div v-else class="recipe-image recipe-image-placeholder" aria-hidden="true">
-                Recipe photo
-              </div>
-              <div class="recipe-card-content">
-                <p class="recipe-creator">By {{ recipe.creator }}</p>
-                <h3>{{ recipe.title }}</h3>
-                <p class="recipe-description">{{ recipe.description }}</p>
-                <p class="recipe-rating">
-                  <template v-if="recipe.reviewCount">
-                    <span class="rating-stars" aria-hidden="true">★</span>
-                    {{ recipe.averageRating.toFixed(1) }} ·
-                    {{ recipe.reviewCount }} {{ recipe.reviewCount === 1 ? 'review' : 'reviews' }}
-                  </template>
-                  <template v-else>No reviews yet</template>
-                </p>
-                <p v-if="recipe.preparation_time" class="recipe-time">
-                  {{ Math.ceil(recipe.preparation_time / 60) }} min
-                </p>
-                <ul class="ingredient-list" aria-label="Ingredients">
-                  <li
-                    v-for="ingredient in recipe.ingredients"
-                    :key="ingredient.ingredient_id"
-                  >
-                    {{ ingredient.ingredient_name }}
-                  </li>
-                </ul>
-              </div>
-            </RouterLink>
-            <div class="recipe-card-actions">
+            <template #actions>
               <button
                 type="button"
                 class="remove-from-album-button"
@@ -488,8 +453,8 @@ async function removeRecipeFromAlbum(recipe) {
                   ? 'Removing…'
                   : 'Remove from fridge' }}
               </button>
-            </div>
-          </article>
+            </template>
+          </RecipeCard>
         </div>
         <p v-else class="album-empty-content">
           This fridge is empty. Browse <RouterLink to="/recipes">all recipes</RouterLink> and use the fridge icon on a recipe card.
@@ -1039,7 +1004,6 @@ async function removeRecipeFromAlbum(recipe) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
-  overflow: visible;
   padding: 4px 4px 16px;
 }
 
@@ -1047,112 +1011,6 @@ async function removeRecipeFromAlbum(recipe) {
   .album-recipe-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-.album-recipe-grid :deep(.recipe-card) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 10px;
-  background-color: var(--surface);
-  box-shadow: var(--header-shadow);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.album-recipe-grid :deep(.recipe-card:hover) {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 22px rgb(0 0 0 / 16%);
-  outline: 2px solid var(--button);
-  outline-offset: 2px;
-}
-
-.album-recipe-grid :deep(.recipe-card-main) {
-  display: block;
-  flex: 1;
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.album-recipe-grid :deep(.recipe-card-main:focus-visible) {
-  outline: 3px solid var(--button);
-  outline-offset: -3px;
-}
-
-.album-recipe-grid :deep(.recipe-image) {
-  display: block;
-  width: 100%;
-  height: 220px;
-  object-fit: cover;
-}
-
-.album-recipe-grid :deep(.recipe-image-placeholder) {
-  display: grid;
-  place-items: center;
-  background-color: var(--page-bg);
-  color: var(--nav-text);
-}
-
-.album-recipe-grid :deep(.recipe-card-content) {
-  padding: 20px;
-}
-
-.album-recipe-grid :deep(.recipe-card-content h3) {
-  margin: 0 0 10px;
-}
-
-.album-recipe-grid :deep(.recipe-creator),
-.album-recipe-grid :deep(.recipe-time) {
-  color: var(--button);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.album-recipe-grid :deep(.recipe-creator) {
-  margin: 0 0 8px;
-}
-
-.album-recipe-grid :deep(.recipe-description) {
-  min-height: 48px;
-  margin: 0 0 14px;
-  color: var(--nav-text);
-}
-
-.album-recipe-grid :deep(.recipe-rating) {
-  margin: 0 0 12px;
-  color: var(--nav-text);
-  font-size: 14px;
-}
-
-.album-recipe-grid :deep(.rating-stars) {
-  color: var(--button);
-}
-
-.album-recipe-grid :deep(.recipe-time) {
-  margin: 0 0 12px;
-}
-
-.album-recipe-grid :deep(.ingredient-list) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.album-recipe-grid :deep(.ingredient-list li) {
-  padding: 6px 10px;
-  border-radius: 16px;
-  background-color: var(--button);
-  color: #ffffff;
-  font-size: 12px;
-}
-
-.album-recipe-grid :deep(.recipe-card-actions) {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 20px 16px;
 }
 
 .remove-from-album-button {

@@ -112,6 +112,47 @@ body {
   font-family: Arial, sans-serif;
 }
 
+.page-introduction {
+  margin-bottom: 32px;
+  text-align: center;
+}
+
+.page-introduction h1 {
+  margin: 0 0 16px;
+  font-family: "Press Start 2P", "Terminal", "Courier New", monospace;
+  font-size: clamp(22px, 4vw, 36px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  text-shadow: 3px 3px 0 var(--button);
+}
+
+.page-introduction p {
+  margin: 0;
+  color: var(--nav-text);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.search-field,
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.search-field input,
+.filter-field select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--nav-text);
+  border-radius: 6px;
+  background-color: var(--page-bg);
+  color: var(--text);
+  font: inherit;
+}
+
 .site-layout {
   display: flex;
   min-height: 100vh;

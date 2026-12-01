@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
+import RecipeCard from './RecipeCard.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
 
@@ -50,9 +51,14 @@ const previewIngredients = computed(() => ingredients.value
     (item) => item.ingredient_id === Number(ingredient.ingredient_id),
   ))
   .filter(Boolean))
-const previewPreparationTime = computed(() => (
-  form.value.preparation_time ? Math.ceil(Number(form.value.preparation_time) / 60) : null
-))
+const previewRecipe = computed(() => ({
+  title: form.value.title || 'Recipe name',
+  creator: 'you',
+  description: form.value.description || 'Your recipe description will appear here.',
+  reviewCount: 0,
+  preparation_time: form.value.preparation_time ? Number(form.value.preparation_time) : null,
+  ingredients: previewIngredients.value,
+}))
 
 function createIngredient() {
   return { id: nextRowId++, ingredient_id: '', quantity: '', unit_of_measure: '' }
@@ -144,7 +150,7 @@ function closeSuccessDialog() {
 
 <template>
   <main class="share-page">
-    <section class="share-introduction">
+    <section class="share-introduction page-introduction">
       <h1>Share your recipe</h1>
       <p>Have a cocktail worth sharing? Add its details below to publish it for the community.</p>
     </section>
@@ -176,34 +182,11 @@ function closeSuccessDialog() {
             <h3>Recipe preview</h3>
             <p class="preview-description">This is how others users will see your recipe.</p>
 
-            <div class="recipe-grid">
-              <article class="recipe-card">
-                <img
-                  v-if="form.photo_url"
-                  class="recipe-image"
-                  :src="form.photo_url"
-                  :alt="form.title || 'Recipe photo'"
-                >
-                <div v-else class="recipe-image-placeholder">Recipe photo</div>
-
-                <div class="recipe-card-content">
-                  <p class="recipe-creator">By you</p>
-                  <h3>{{ form.title || 'Recipe name' }}</h3>
-                  <p class="recipe-description">
-                    {{ form.description || 'Your recipe description will appear here.' }}
-                  </p>
-                  <p class="recipe-rating">No reviews yet</p>
-                  <p v-if="previewPreparationTime" class="recipe-time">
-                    {{ previewPreparationTime }} min
-                  </p>
-                  <ul v-if="previewIngredients.length" class="ingredient-list" aria-label="Ingredients">
-                    <li v-for="ingredient in previewIngredients" :key="ingredient.ingredient_id">
-                      {{ ingredient.ingredient_name }}
-                    </li>
-                  </ul>
-                </div>
-              </article>
-            </div>
+            <RecipeCard
+              :recipe="previewRecipe"
+              :image="form.photo_url"
+              :image-alt="form.title || 'Recipe photo'"
+            />
           </section>
 
           <div class="recipe-fields">
@@ -359,44 +342,9 @@ function closeSuccessDialog() {
   color: var(--text);
 }
 
-.share-introduction {
-  margin-bottom: 32px;
-  text-align: center;
-}
-
-.share-introduction h1 {
-  margin: 0 0 16px;
-  font-family: "Press Start 2P", "Terminal", "Courier New", monospace;
-  font-size: clamp(22px, 4vw, 36px);
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-  text-shadow: 3px 3px 0 var(--button);
-}
-
-.share-introduction h1::before {
-  display: block;
-  margin-bottom: 8px;
-  font-family: sans-serif;
-  font-size: 32px;
-  letter-spacing: normal;
-  text-shadow: none;
-}
-
-.share-introduction p,
 .notice-section p {
   margin: 0;
   color: var(--nav-text);
-}
-
-.share-introduction p {
-  font-size: 16px;
-  line-height: 1.5;
-}
-
-.recipe-image-placeholder {
-  display: grid;
-  place-items: center;
 }
 
 .share-form {
@@ -478,76 +426,6 @@ function closeSuccessDialog() {
   color: var(--nav-text);
 }
 
-.recipe-card {
-  overflow: hidden;
-  border-radius: 10px;
-  background-color: var(--surface);
-  box-shadow: var(--header-shadow);
-}
-
-.recipe-image,
-.recipe-image-placeholder {
-  display: grid;
-  width: 100%;
-  height: 220px;
-  object-fit: cover;
-  place-items: center;
-  background-color: var(--page-bg);
-  color: var(--nav-text);
-}
-
-.recipe-card-content {
-  padding: 20px;
-}
-
-.recipe-creator,
-.recipe-time {
-  color: var(--button);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.recipe-creator {
-  margin: 0 0 8px;
-}
-
-.recipe-card h3 {
-  margin: 0 0 10px;
-}
-
-.recipe-description {
-  min-height: 48px;
-  margin: 0 0 14px;
-  color: var(--nav-text);
-}
-
-.recipe-time {
-  margin: 0 0 12px;
-}
-
-.recipe-rating {
-  margin: 0 0 12px;
-  color: var(--nav-text);
-  font-size: 14px;
-}
-
-.ingredient-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ingredient-list li {
-  padding: 6px 10px;
-  border-radius: 16px;
-  background-color: var(--button);
-  color: #ffffff;
-  font-size: 12px;
-}
-
 .secondary-button,
 .remove-button,
 .share-button {
@@ -613,22 +491,9 @@ function closeSuccessDialog() {
   gap: 12px;
 }
 
-.draft-button {
-  align-self: flex-start;
-  padding: 11px 18px;
-  border: 1px solid var(--button);
-  border-radius: 6px;
-  background-color: transparent;
-  color: var(--button);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .secondary-button:hover,
 .remove-button:hover:not(:disabled),
-.share-button:hover,
-.draft-button:hover {
+.share-button:hover {
   border-color: var(--button-hover);
   background-color: var(--button-hover);
   color: var(--text);

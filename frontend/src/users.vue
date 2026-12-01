@@ -69,14 +69,7 @@ async function signIn() {
 }
 
 async function register() {
-  await submit(() => registerAccount({
-    username: registrationForm.value.username,
-    email: registrationForm.value.email,
-    password: registrationForm.value.password,
-    bio: registrationForm.value.bio,
-    date_of_birth: registrationForm.value.date_of_birth,
-    profile_picture_url: registrationForm.value.profile_picture_url,
-  }))
+  await submit(() => registerAccount(registrationForm.value))
   if (!isError.value) {
     registrationForm.value.password = ''
     message.value = 'Your account has been created and you are signed in.'
@@ -559,8 +552,7 @@ async function deleteProfile() {
   color: var(--button-hover);
 }
 
-.auth-message,
-.account-notice {
+.auth-message {
   margin: 0;
   padding: 12px;
   border-radius: 8px;
