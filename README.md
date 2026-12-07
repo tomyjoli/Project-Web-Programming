@@ -58,7 +58,12 @@ Project-Web-Programming/
 │       ├── share.vue
 │       ├── users.vue
 │       └── album.vue
-├── backend/                 # Express API
+├── backend/
+│   ├── controllers/         # HTTP routes, validation, and responses
+│   ├── repositories/        # SQL queries and database operations
+│   ├── middleware/
+│   ├── utils/
+│   └── server.js
 ├── database/
 │   └── bananasplit.sql
 ├── .gitignore

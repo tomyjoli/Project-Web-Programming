@@ -1,6 +1,6 @@
 const bcrypt = require('bcrypt');
 const express = require('express');
-const db = require('../utils/db.include');
+const usersRepository = require('../repositories/users.repository');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -72,13 +72,8 @@ router.get('/me', async (req, res) => {
     }
 
     try {
-        const [users] = await db.execute(
-            `SELECT user_id, username, email, bio, date_of_birth, profile_picture_url, created_at
-             FROM USER
-             WHERE user_id = ?`,
-            [req.session.userId],
-        );
-        if (!users.length) {
+        const user = await usersRepository.findById(req.session.userId);
+        if (!user) {
             return req.session.destroy((error) => {
                 if (error) {
                     console.error('Unable to clear an invalid session:', error.code || error.message);
@@ -87,7 +82,7 @@ router.get('/me', async (req, res) => {
                 return res.json({ user: null });
             });
         }
-        return res.json({ user: publicUser(users[0]) });
+        return res.json({ user: publicUser(user) });
     } catch (error) {
         console.error('Unable to load the current user:', error.code || error.message);
         return res.status(500).json({ error: 'Unable to load the current user.' });
@@ -138,22 +133,17 @@ router.put('/me', requireAuth, async (req, res) => {
     }
 
     try {
-        await db.execute(
-            `UPDATE USER
-             SET username = ?, email = ?, bio = ?, date_of_birth = ?, profile_picture_url = ?
-             WHERE user_id = ?`,
-            [username, email, bio.trim() || null, dateOfBirth || null, pictureUrl.trim() || null, req.session.userId],
-        );
-        const [users] = await db.execute(
-            `SELECT user_id, username, email, bio, date_of_birth, profile_picture_url, created_at
-             FROM USER
-             WHERE user_id = ?`,
-            [req.session.userId],
-        );
-        if (!users.length) {
+        const user = await usersRepository.update(req.session.userId, {
+            username,
+            email,
+            bio: bio.trim() || null,
+            date_of_birth: dateOfBirth || null,
+            profile_picture_url: pictureUrl.trim() || null,
+        });
+        if (!user) {
             return res.status(404).json({ error: 'Account not found.' });
         }
-        return res.json({ user: publicUser(users[0]) });
+        return res.json({ user: publicUser(user) });
     } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ error: 'That name or email address is already in use.' });
@@ -165,11 +155,8 @@ router.put('/me', requireAuth, async (req, res) => {
 
 router.delete('/me', requireAuth, async (req, res) => {
     try {
-        const [result] = await db.execute(
-            'DELETE FROM USER WHERE user_id = ?',
-            [req.session.userId],
-        );
-        if (!result.affectedRows) {
+        const removed = await usersRepository.remove(req.session.userId);
+        if (!removed) {
             return res.status(404).json({ error: 'Account not found.' });
         }
         return req.session.destroy((error) => {
@@ -195,37 +182,27 @@ router.post('/register', async (req, res) => {
 
     try {
         const passwordHash = await bcrypt.hash(password, passwordRounds);
-        const [result] = await db.execute(
-            `INSERT INTO USER (username, email, password, bio, date_of_birth, profile_picture_url)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [
-                username,
-                email,
-                passwordHash,
-                req.body.bio?.trim() || null,
-                req.body.date_of_birth || null,
-                req.body.profile_picture_url?.trim() || null,
-            ],
-        );
-        const [users] = await db.execute(
-            `SELECT user_id, username, email, bio, date_of_birth, profile_picture_url, created_at
-             FROM USER
-             WHERE user_id = ?`,
-            [result.insertId],
-        );
+        const user = await usersRepository.create({
+            username,
+            email,
+            password: passwordHash,
+            bio: req.body.bio?.trim() || null,
+            date_of_birth: req.body.date_of_birth || null,
+            profile_picture_url: req.body.profile_picture_url?.trim() || null,
+        });
 
         return req.session.regenerate((sessionError) => {
             if (sessionError) {
                 console.error('Unable to start a registration session:', sessionError.code || sessionError.message);
                 return res.status(500).json({ error: 'Account created, but unable to start a session. Please sign in.' });
             }
-            req.session.userId = result.insertId;
+            req.session.userId = user.user_id;
             return req.session.save((saveError) => {
                 if (saveError) {
                     console.error('Unable to save a registration session:', saveError.code || saveError.message);
                     return res.status(500).json({ error: 'Account created, but unable to start a session. Please sign in.' });
                 }
-                return res.status(201).json({ user: publicUser(users[0]) });
+                return res.status(201).json({ user: publicUser(user) });
             });
         });
     } catch (error) {
@@ -244,13 +221,7 @@ router.post('/login', async (req, res) => {
     }
 
     try {
-        const [users] = await db.execute(
-            `SELECT user_id, username, email, password, bio, date_of_birth, profile_picture_url, created_at
-             FROM USER
-             WHERE email = ?`,
-            [email],
-        );
-        const user = users[0];
+        const user = await usersRepository.findByEmail(email);
         if (!user) {
             return res.status(401).json({ error: 'Email or password is incorrect.' });
         }
@@ -265,10 +236,7 @@ router.post('/login', async (req, res) => {
 
         if (!isPasswordHash) {
             const passwordHash = await bcrypt.hash(password, passwordRounds);
-            await db.execute(
-                'UPDATE USER SET password = ? WHERE user_id = ? AND password = ?',
-                [passwordHash, user.user_id, user.password],
-            );
+            await usersRepository.updatePassword(user.user_id, user.password, passwordHash);
         }
 
         return req.session.regenerate((sessionError) => {

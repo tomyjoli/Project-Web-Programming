@@ -1,5 +1,5 @@
 const express = require('express');
-const db = require('../utils/db.include');
+const albumsRepository = require('../repositories/albums.repository');
 const { requireAuth } = require('../middleware/auth');
 const { positiveInteger } = require('../utils/validation');
 
@@ -24,36 +24,16 @@ function validColor(color) {
     return typeof color === 'string' && FRIDGE_COLORS.has(color);
 }
 
+function sendDatabaseError(res, error, operation) {
+    console.error(`${operation} failed:`, error.code || error.message);
+    return res.status(500).json({ error: `Unable to ${operation}.` });
+}
+
 router.get('/', async (req, res) => {
     try {
-        const [albums] = await db.execute(
-            `SELECT album_id, user_id, name, color, created_at
-             FROM ALBUM
-             WHERE user_id = ?
-             ORDER BY created_at DESC, album_id DESC`,
-            [req.session.userId],
-        );
-        if (!albums.length) return res.json([]);
-
-        const albumIds = albums.map((album) => album.album_id);
-        const placeholders = albumIds.map(() => '?').join(', ');
-        const [recipes] = await db.execute(
-            `SELECT ar.album_id, r.recipe_id, r.title, r.category, r.description,
-                    r.photo_url, r.preparation_time, r.glass_name, r.capacity_cl
-             FROM ALBUM_RECIPE ar
-             JOIN ALBUM a ON a.album_id = ar.album_id
-             JOIN RECIPE r ON r.recipe_id = ar.recipe_id
-             WHERE a.user_id = ? AND ar.album_id IN (${placeholders})
-             ORDER BY r.created_at DESC, r.recipe_id DESC`,
-            [req.session.userId, ...albumIds],
-        );
-        return res.json(albums.map((album) => ({
-            ...album,
-            recipes: recipes.filter((recipe) => recipe.album_id === album.album_id),
-        })));
+        return res.json(await albumsRepository.findByUser(req.session.userId));
     } catch (error) {
-        console.error('Unable to load albums:', error.code || error.message);
-        return res.status(500).json({ error: 'Unable to load albums.' });
+        return sendDatabaseError(res, error, 'load albums');
     }
 });
 
@@ -72,23 +52,13 @@ router.post('/', async (req, res) => {
     }
 
     try {
-        const [result] = await db.execute(
-            'INSERT INTO ALBUM (user_id, name, color) VALUES (?, ?, ?)',
-            [req.session.userId, name, color],
-        );
-        const [albums] = await db.execute(
-            `SELECT album_id, user_id, name, color, created_at
-             FROM ALBUM
-             WHERE album_id = ? AND user_id = ?`,
-            [result.insertId, req.session.userId],
-        );
-        return res.status(201).json({ ...albums[0], recipes: [] });
+        const album = await albumsRepository.create(req.session.userId, name, color);
+        return res.status(201).json(album);
     } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ error: 'You already have an album with that name.' });
         }
-        console.error('Unable to create album:', error.code || error.message);
-        return res.status(500).json({ error: 'Unable to create album.' });
+        return sendDatabaseError(res, error, 'create album');
     }
 });
 
@@ -103,22 +73,13 @@ router.put('/:albumId', async (req, res) => {
     }
 
     try {
-        const [albums] = await db.execute(
-            'SELECT album_id FROM ALBUM WHERE album_id = ? AND user_id = ?',
-            [albumId, req.session.userId],
-        );
-        if (!albums.length) {
+        const updated = await albumsRepository.updateColor(albumId, req.session.userId, color);
+        if (!updated) {
             return res.status(404).json({ error: 'Album not found.' });
         }
-
-        await db.execute(
-            'UPDATE ALBUM SET color = ? WHERE album_id = ? AND user_id = ?',
-            [color, albumId, req.session.userId],
-        );
         return res.json({ success: true, album_id: albumId, color });
     } catch (error) {
-        console.error('Unable to update album color:', error.code || error.message);
-        return res.status(500).json({ error: 'Unable to update album color.' });
+        return sendDatabaseError(res, error, 'update album color');
     }
 });
 
@@ -129,17 +90,13 @@ router.delete('/:albumId', async (req, res) => {
     }
 
     try {
-        const [result] = await db.execute(
-            'DELETE FROM ALBUM WHERE album_id = ? AND user_id = ?',
-            [albumId, req.session.userId],
-        );
-        if (!result.affectedRows) {
+        const removed = await albumsRepository.remove(albumId, req.session.userId);
+        if (!removed) {
             return res.status(404).json({ error: 'Album not found.' });
         }
         return res.json({ success: true, album_id: albumId });
     } catch (error) {
-        console.error('Unable to delete album:', error.code || error.message);
-        return res.status(500).json({ error: 'Unable to delete album.' });
+        return sendDatabaseError(res, error, 'delete album');
     }
 });
 
@@ -151,36 +108,22 @@ router.post('/:albumId/recipes', async (req, res) => {
     }
 
     try {
-        const [albums] = await db.execute(
-            'SELECT album_id FROM ALBUM WHERE album_id = ? AND user_id = ?',
-            [albumId, req.session.userId],
-        );
-        if (!albums.length) {
-            return res.status(404).json({ error: 'Album not found.' });
-        }
-
-        const [recipes] = await db.execute(
-            'SELECT recipe_id FROM RECIPE WHERE recipe_id = ?',
-            [recipeId],
-        );
-        if (!recipes.length) {
-            return res.status(404).json({ error: 'Recipe not found.' });
-        }
-
-        await db.execute(
-            'INSERT INTO ALBUM_RECIPE (album_id, recipe_id) VALUES (?, ?)',
-            [albumId, recipeId],
-        );
+        await albumsRepository.addRecipe(albumId, recipeId, req.session.userId);
         return res.status(201).json({ success: true, album_id: albumId, recipe_id: recipeId });
     } catch (error) {
+        if (error.code === 'ALBUM_NOT_FOUND') {
+            return res.status(404).json({ error: 'Album not found.' });
+        }
+        if (error.code === 'RECIPE_NOT_FOUND') {
+            return res.status(404).json({ error: 'Recipe not found.' });
+        }
         if (error.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ error: 'This recipe is already in the album.' });
         }
         if (error.code === 'ER_NO_REFERENCED_ROW_2') {
             return res.status(404).json({ error: 'Album or recipe not found.' });
         }
-        console.error('Unable to add recipe to album:', error.code || error.message);
-        return res.status(500).json({ error: 'Unable to add recipe to album.' });
+        return sendDatabaseError(res, error, 'add recipe to album');
     }
 });
 
@@ -192,19 +135,13 @@ router.delete('/:albumId/recipes/:recipeId', async (req, res) => {
     }
 
     try {
-        const [result] = await db.execute(
-            `DELETE ar FROM ALBUM_RECIPE ar
-             JOIN ALBUM a ON a.album_id = ar.album_id
-             WHERE ar.album_id = ? AND ar.recipe_id = ? AND a.user_id = ?`,
-            [albumId, recipeId, req.session.userId],
-        );
-        if (!result.affectedRows) {
+        const removed = await albumsRepository.removeRecipe(albumId, recipeId, req.session.userId);
+        if (!removed) {
             return res.status(404).json({ error: 'Recipe not found in this album.' });
         }
         return res.json({ success: true, album_id: albumId, recipe_id: recipeId });
     } catch (error) {
-        console.error('Unable to remove recipe from album:', error.code || error.message);
-        return res.status(500).json({ error: 'Unable to remove recipe from album.' });
+        return sendDatabaseError(res, error, 'remove recipe from album');
     }
 });
 
