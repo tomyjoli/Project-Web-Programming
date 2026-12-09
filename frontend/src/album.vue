@@ -6,7 +6,6 @@ import FridgeColorPicker from './FridgeColorPicker.vue'
 import RecipeCard from './RecipeCard.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
-import { getRecipeImage } from './recipeImages.js'
 
 const albums = ref([])
 const albumName = ref('')
@@ -438,7 +437,7 @@ async function removeRecipeFromAlbum(recipe) {
             :key="recipe.recipe_id"
             class="album-recipe-card"
             :recipe="recipe"
-            :image="getRecipeImage(recipe)"
+            :image="recipe.photo_url || ''"
             :to="{ name: 'recipes', query: { recipe: recipe.recipe_id } }"
           >
             <template #actions>
@@ -519,7 +518,7 @@ async function removeRecipeFromAlbum(recipe) {
 
           <label class="editor-field">
             <span>Photo URL (optional)</span>
-            <input v-model.trim="recipeForm.photo_url" type="text" maxlength="255" placeholder="https://example.com/photo.jpg">
+            <input v-model.trim="recipeForm.photo_url" type="url" maxlength="255" placeholder="https://example.com/photo.jpg">
           </label>
 
           <div class="editor-row">
@@ -611,7 +610,7 @@ async function removeRecipeFromAlbum(recipe) {
         <div v-if="!loadingRecipes && myRecipes.length" class="my-recipe-grid">
           <article v-for="recipe in myRecipes" :key="recipe.recipe_id" class="my-recipe-card">
             <img
-              v-if="recipe.photo_url?.startsWith('http') && !recipe.photo_url.includes('example.com')"
+              v-if="recipe.photo_url"
               class="my-recipe-image"
               :src="recipe.photo_url"
               :alt="recipe.title"

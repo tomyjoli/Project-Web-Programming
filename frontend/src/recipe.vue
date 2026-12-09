@@ -4,9 +4,9 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
 import FridgeIconButton from './FridgeIconButton.vue'
 import RecipeCard from './RecipeCard.vue'
+import CreatorBadge from './CreatorBadge.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
-import { getRecipeImage } from './recipeImages.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -106,7 +106,7 @@ async function loadUserAlbums() {
 function normalizeRecipe(recipe) {
   return {
     ...recipe,
-    image: getRecipeImage(recipe),
+    image: recipe.photo_url || '',
     averageRating: recipe.averageRating == null ? null : Number(recipe.averageRating),
     reviewCount: Number(recipe.reviewCount || 0),
     ingredients: recipe.ingredients || [],
@@ -455,7 +455,7 @@ async function deleteReview() {
             </div>
             <div class="detail-field">
               <dt>Creator</dt>
-              <dd>{{ selectedRecipe.creator }}</dd>
+              <dd><CreatorBadge :username="selectedRecipe.creator" /></dd>
             </div>
             <div class="detail-field">
               <dt>Description</dt>

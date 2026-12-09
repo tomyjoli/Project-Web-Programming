@@ -1,5 +1,6 @@
 <script setup>
 import { RouterLink } from 'vue-router'
+import CreatorBadge from './CreatorBadge.vue'
 
 defineProps({
   recipe: { type: Object, required: true },
@@ -29,7 +30,7 @@ const emit = defineEmits(['open'])
       </div>
 
       <div class="recipe-card-content">
-        <p class="recipe-creator">By {{ recipe.creator }}</p>
+        <p class="recipe-creator">By <CreatorBadge :username="recipe.creator" /></p>
         <h3>{{ recipe.title }}</h3>
         <p class="recipe-description">{{ recipe.description }}</p>
         <p class="recipe-rating">

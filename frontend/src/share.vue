@@ -218,7 +218,7 @@ function closeSuccessDialog() {
             </label>
 
             <label class="form-field">
-              <span>Photo URL</span>
+              <span>Photo URL (optional)</span>
               <input v-model.trim="form.photo_url" type="url" maxlength="255" placeholder="https://example.com/your-recipe.jpg">
             </label>
 

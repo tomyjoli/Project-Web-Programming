@@ -95,6 +95,7 @@ CREATE TABLE REVIEW (
     FOREIGN KEY (recipe_id) REFERENCES RECIPE(recipe_id) ON DELETE CASCADE
 );
 
+-- Example data for testing purposes
 INSERT INTO USER (user_id, username, bio, date_of_birth, profile_picture_url, email, password) VALUES
 (1, 'Antonin', 'I love drinking', '2008-03-22', 'https://example.com/profiles/antonin.jpg', 'antonin@example.com', 'password123'),
 (2, 'Tom', 'I eat a lot', '2006-04-12', 'https://example.com/profiles/tom.jpg', 'tom@example.com', 'password123'),
@@ -120,14 +121,14 @@ INSERT INTO INGREDIENT (ingredient_id, ingredient_name, alcohol_degree, allergen
 (15, 'Espresso coffee', 0.0, NULL, 3.00, NULL, TRUE, 'Coffee');
 
 INSERT INTO RECIPE (recipe_id, user_id, title, category, description, photo_url, preparation_time, glass_name, capacity_cl) VALUES
-(1, 1, 'Pineapple Vodka', 'Cocktail', 'A fresh cocktail combining vodka, pineapple and lime.', 'https://example.com/pineapple-vodka.jpg', 300, 'Highball', 30),
-(2, 2, 'Rum Sunrise', 'Cocktail', 'A fruity rum cocktail with pineapple and grenadine.', 'https://example.com/rum-sunrise.jpg', 420, 'Hurricane', 30),
-(3, 3, 'Lime Grenadine Fizz', 'Cocktail', 'A bright vodka cocktail with lime and grenadine.', 'https://example.com/lime-grenadine-fizz.jpg', 300, 'Tumbler', 25),
-(4, 4, 'Tropical Rum Cooler', 'Cocktail', 'A refreshing blend of white rum, pineapple and lime.', 'https://example.com/tropical-rum-cooler.jpg', 480, 'Collins', 35),
-(5, 5, 'Five Ingredient Punch', 'Punch', 'A balanced punch made with all five available ingredients.', 'https://example.com/five-ingredient-punch.jpg', 900, 'Punch glass', 40),
-(6, 1, 'Strawberry, Raspberry and Blueberry Milkshake', 'Milkshake', 'A creamy milkshake blended with fresh strawberries, raspberries, blueberries and vanilla ice cream.', 'src/assets/milkshake_ffm.jpg', 300, 'Milkshake glass', 35),
-(9, 4, 'Mojito', 'Cocktail', 'A refreshing mix of white rum, mint, lime, sugar and soda water.', 'src/assets/mojito.jpg', 300, 'Highball', 30),
-(10, 5, 'Cappuccino', 'Coffee', 'Espresso topped with steamed milk and a layer of milk foam.', 'src/assets/cappuccino.jpg', 240, 'Cappuccino cup', 18);
+(1, 1, 'Pineapple Vodka', 'Cocktail', 'A fresh cocktail combining vodka, pineapple and lime.', NULL, 300, 'Highball', 30),
+(2, 2, 'Rum Sunrise', 'Cocktail', 'A fruity rum cocktail with pineapple and grenadine.', NULL, 420, 'Hurricane', 30),
+(3, 3, 'Lime Grenadine Fizz', 'Cocktail', 'A bright vodka cocktail with lime and grenadine.', NULL, 300, 'Tumbler', 25),
+(4, 4, 'Tropical Rum Cooler', 'Cocktail', 'A refreshing blend of white rum, pineapple and lime.', NULL, 480, 'Collins', 35),
+(5, 5, 'Five Ingredient Punch', 'Punch', 'A balanced punch made with all five available ingredients.', NULL, 900, 'Punch glass', 40),
+(6, 1, 'Strawberry, Raspberry and Blueberry Milkshake', 'Milkshake', 'A creamy milkshake blended with fresh strawberries, raspberries, blueberries and vanilla ice cream.', NULL, 300, 'Milkshake glass', 35),
+(9, 4, 'Mojito', 'Cocktail', 'A refreshing mix of white rum, mint, lime, sugar and soda water.', NULL, 300, 'Highball', 30),
+(10, 5, 'Cappuccino', 'Coffee', 'Espresso topped with steamed milk and a layer of milk foam.', NULL, 240, 'Cappuccino cup', 18);
 
 INSERT INTO RECIPE_INGREDIENT (recipe_id, ingredient_id, quantity, unit_of_measure) VALUES
 (1, 1, 4.00, 'cl'),
