@@ -107,7 +107,9 @@ button.recipe-card-main {
   display: block;
   width: 100%;
   height: 220px;
+  margin: 0;
   object-fit: cover;
+  object-position: center 58%;
 }
 
 .recipe-image-placeholder {

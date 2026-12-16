@@ -828,6 +828,7 @@ async function deleteReview() {
   width: 100%;
   height: clamp(240px, 42vw, 520px);
   object-fit: cover;
+  object-position: center 58%;
 }
 
 .detail-summary {

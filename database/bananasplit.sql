@@ -121,14 +121,14 @@ INSERT INTO INGREDIENT (ingredient_id, ingredient_name, alcohol_degree, allergen
 (15, 'Espresso coffee', 0.0, NULL, 3.00, NULL, TRUE, 'Coffee');
 
 INSERT INTO RECIPE (recipe_id, user_id, title, category, description, photo_url, preparation_time, glass_name, capacity_cl) VALUES
-(1, 1, 'Pineapple Vodka', 'Cocktail', 'A fresh cocktail combining vodka, pineapple and lime.', NULL, 300, 'Highball', 30),
-(2, 2, 'Rum Sunrise', 'Cocktail', 'A fruity rum cocktail with pineapple and grenadine.', NULL, 420, 'Hurricane', 30),
-(3, 3, 'Lime Grenadine Fizz', 'Cocktail', 'A bright vodka cocktail with lime and grenadine.', NULL, 300, 'Tumbler', 25),
-(4, 4, 'Tropical Rum Cooler', 'Cocktail', 'A refreshing blend of white rum, pineapple and lime.', NULL, 480, 'Collins', 35),
-(5, 5, 'Five Ingredient Punch', 'Punch', 'A balanced punch made with all five available ingredients.', NULL, 900, 'Punch glass', 40),
-(6, 1, 'Strawberry, Raspberry and Blueberry Milkshake', 'Milkshake', 'A creamy milkshake blended with fresh strawberries, raspberries, blueberries and vanilla ice cream.', NULL, 300, 'Milkshake glass', 35),
-(9, 4, 'Mojito', 'Cocktail', 'A refreshing mix of white rum, mint, lime, sugar and soda water.', NULL, 300, 'Highball', 30),
-(10, 5, 'Cappuccino', 'Coffee', 'Espresso topped with steamed milk and a layer of milk foam.', NULL, 240, 'Cappuccino cup', 18);
+(1, 1, 'Pineapple Vodka', 'Cocktail', 'A fresh cocktail combining vodka, pineapple and lime.', 'https://images.unsplash.com/photo-1767065702391-38737d38ec10?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 300, 'Highball', 30),
+(2, 2, 'Rum Sunrise', 'Cocktail', 'A fruity rum cocktail with pineapple and grenadine.', 'https://images.unsplash.com/photo-1762883469122-c15463bbce28?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 420, 'Hurricane', 30),
+(3, 3, 'Lime Grenadine Fizz', 'Cocktail', 'A bright vodka cocktail with lime and grenadine.', 'https://images.unsplash.com/photo-1563227812-0ea4c22e6cc8?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 300, 'Tumbler', 25),
+(4, 4, 'Tropical Rum Cooler', 'Cocktail', 'A refreshing blend of white rum, pineapple and lime.', 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 480, 'Collins', 35),
+(5, 5, 'Five Ingredient Punch', 'Punch', 'A balanced punch made with all five available ingredients.', 'https://images.unsplash.com/photo-1773809407789-fa0b42b6131c?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 900, 'Punch glass', 40),
+(6, 1, 'Strawberry, Raspberry and Blueberry Milkshake', 'Milkshake', 'A creamy milkshake blended with fresh strawberries, raspberries, blueberries and vanilla ice cream.', 'https://images.unsplash.com/photo-1579954115545-a95591f28bfc?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 300, 'Milkshake glass', 35),
+(9, 4, 'Mojito', 'Cocktail', 'A refreshing mix of white rum, mint, lime, sugar and soda water.', 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 300, 'Highball', 30),
+(10, 5, 'Cappuccino', 'Coffee', 'Espresso topped with steamed milk and a layer of milk foam.', 'https://images.unsplash.com/photo-1524671710025-d79530c2f957?auto=format&fit=crop&crop=entropy&w=800&h=550&q=80', 240, 'Cappuccino cup', 18);
 
 INSERT INTO RECIPE_INGREDIENT (recipe_id, ingredient_id, quantity, unit_of_measure) VALUES
 (1, 1, 4.00, 'cl'),

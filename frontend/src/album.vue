@@ -1134,7 +1134,9 @@ async function removeRecipeFromAlbum(recipe) {
   display: grid;
   width: 100%;
   height: 190px;
+  margin: 0;
   object-fit: cover;
+  object-position: center 58%;
   place-items: center;
   background-color: color-mix(in srgb, var(--page-bg), var(--surface) 30%);
   color: var(--nav-text);
