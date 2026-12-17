@@ -33,14 +33,14 @@ const emit = defineEmits(['click'])
   border: 1px solid color-mix(in srgb, var(--nav-text) 20%, transparent);
   border-radius: 8px;
   background: var(--surface);
-  color: #111;
+  color: var(--text);
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .fridge-icon-button:hover:not(:disabled) {
-  border-color: #111;
-  background: color-mix(in srgb, #111 5%, var(--surface));
+  border-color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
 }
 
 .fridge-icon-button:focus-visible {

@@ -17,11 +17,14 @@ const selectedAlbum = computed(() => (
 const myRecipes = ref([])
 const ingredients = ref([])
 const loadingRecipes = ref(false)
+const isCreatingAlbum = ref(false)
 const isSavingRecipe = ref(false)
 const changingAlbumColorId = ref(null)
 const removingRecipeKey = ref('')
 const recipeError = ref('')
 const recipeMessage = ref('')
+const editorError = ref('')
+const editorMessage = ref('')
 const editingRecipeId = ref(null)
 const recipeForm = ref(emptyRecipeForm())
 const pendingDeletion = ref(null)
@@ -32,6 +35,8 @@ const cancelDeletionButton = ref(null)
 const successDeletionButton = ref(null)
 const recipesHeading = ref(null)
 const fridgesHeading = ref(null)
+const recipeEditor = ref(null)
+const recipeTitleInput = ref(null)
 const deletionName = computed(() => (
   pendingDeletion.value?.type === 'album'
     ? pendingDeletion.value.item.name
@@ -51,13 +56,11 @@ const deletionEyebrow = computed(() => (
 const deletionPrompt = computed(() => (
   pendingDeletion.value?.type === 'album'
     ? `Delete fridge "${deletionName.value}"? Its recipes will remain in your account.`
-    : `Delete "${deletionName.value}"? Its reviews will also be deleted permanently.`
+    : `Delete "${deletionName.value}"? It will be removed from all fridges and its reviews will be deleted permanently.`
 ))
-const deletionSuccessMessage = computed(() => (
-  pendingDeletion.value?.type === 'album'
-    ? `Fridge "${deletionName.value}" has been deleted. Its recipes remain in your account.`
-    : `"${deletionName.value}" has been deleted along with its reviews.`
-))
+const deletionSuccessMessage = computed(
+  () => `"${deletionName.value}" was deleted, removed from all fridges, and its reviews were deleted.`,
+)
 let nextEditorRowId = 1
 
 function emptyRecipeForm() {
@@ -72,6 +75,18 @@ function emptyRecipeForm() {
     recipe_ingredients: [],
     preparation_steps: [],
   }
+}
+
+function fridgeLabelColor(color) {
+  const hex = color.replace('#', '')
+  if (!/^[\da-f]{6}$/i.test(hex)) return '#202020'
+
+  const channels = [0, 2, 4].map((offset) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  return luminance > 0.18 ? '#111111' : '#ffffff'
 }
 
 onMounted(async () => {
@@ -106,10 +121,12 @@ async function loadUserData() {
   }
 }
 
-function startEditing(recipe) {
+async function startEditing(recipe) {
   editingRecipeId.value = recipe.recipe_id
   recipeError.value = ''
   recipeMessage.value = ''
+  editorError.value = ''
+  editorMessage.value = ''
   recipeForm.value = {
     title: recipe.title,
     category: recipe.category,
@@ -129,12 +146,16 @@ function startEditing(recipe) {
       instruction: step.instruction,
     })),
   }
+  await nextTick()
+  recipeEditor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  recipeTitleInput.value?.focus({ preventScroll: true })
 }
 
 function cancelEditing() {
   editingRecipeId.value = null
   recipeForm.value = emptyRecipeForm()
-  recipeError.value = ''
+  editorError.value = ''
+  editorMessage.value = ''
 }
 
 function addRecipeIngredient() {
@@ -159,10 +180,10 @@ function removePreparationStep(index) {
 }
 
 async function saveRecipe() {
-  if (!editingRecipeId.value) return
+  if (!editingRecipeId.value || isSavingRecipe.value) return
   isSavingRecipe.value = true
-  recipeError.value = ''
-  recipeMessage.value = ''
+  editorError.value = ''
+  editorMessage.value = ''
   try {
     const updatedRecipe = await apiRequest(`/recipesapi/recipes/${editingRecipeId.value}`, {
       method: 'PUT',
@@ -198,9 +219,9 @@ async function saveRecipe() {
     })
     editingRecipeId.value = null
     recipeForm.value = emptyRecipeForm()
-    recipeMessage.value = 'Your recipe has been updated.'
+    editorMessage.value = 'Your recipe has been updated.'
   } catch (error) {
-    recipeError.value = error.message
+    editorError.value = error.message
   } finally {
     isSavingRecipe.value = false
   }
@@ -220,15 +241,10 @@ function closeDeletionDialog() {
   if (isDeleting.value) return
 
   const completed = deletionComplete.value
-  const deletedType = pendingDeletion.value?.type
   pendingDeletion.value = null
   deletionComplete.value = false
   if (completed) {
-    if (deletedType === 'album') {
-      fridgesHeading.value?.focus()
-    } else {
-      recipesHeading.value?.focus()
-    }
+    recipesHeading.value?.focus()
   } else {
     deletionTrigger.value?.focus()
   }
@@ -255,6 +271,7 @@ async function confirmDeletion() {
       await apiRequest(`/albumsapi/${album.album_id}`, { method: 'DELETE' })
       albums.value = albums.value.filter((item) => item.album_id !== album.album_id)
       selectedAlbumId.value = null
+      recipeMessage.value = `Fridge "${album.name}" has been deleted. Its recipes remain in your account.`
       pendingDeletion.value = null
       await nextTick()
       fridgesHeading.value?.focus()
@@ -274,11 +291,13 @@ async function confirmDeletion() {
 }
 
 async function createAlbum() {
+  if (isCreatingAlbum.value) return
   const name = albumName.value.trim()
   if (!name) return
 
   recipeError.value = ''
   recipeMessage.value = ''
+  isCreatingAlbum.value = true
   try {
     const album = await apiRequest('/albumsapi', {
       method: 'POST',
@@ -287,8 +306,11 @@ async function createAlbum() {
     albums.value.unshift(album)
     selectedAlbumId.value = album.album_id
     albumName.value = ''
+    recipeMessage.value = `Fridge "${album.name}" has been created.`
   } catch (error) {
     recipeError.value = error.message
+  } finally {
+    isCreatingAlbum.value = false
   }
 }
 
@@ -381,12 +403,14 @@ async function removeRecipeFromAlbum(recipe) {
           >
         </label>
 
-        <label class="album-color-field">
+        <div class="album-color-field">
           <span>Pick a color</span>
           <FridgeColorPicker v-model="albumColor" label="Pick fridge color" />
-        </label>
+        </div>
 
-        <button class="create-album-button" type="submit">+ Create a fridge</button>
+        <button class="create-album-button" type="submit" :disabled="isCreatingAlbum">
+          {{ isCreatingAlbum ? 'Creating…' : '+ Create a fridge' }}
+        </button>
       </form>
 
       <div v-if="albums.length" class="fridge-grid">
@@ -395,7 +419,10 @@ async function removeRecipeFromAlbum(recipe) {
           :key="album.album_id"
           class="fridge-card"
           :class="{ 'fridge-card-selected': selectedAlbumId === album.album_id }"
-          :style="{ '--fridge-color': album.color }"
+          :style="{
+            '--fridge-color': album.color,
+            '--fridge-text-color': fridgeLabelColor(album.color),
+          }"
           type="button"
           :aria-pressed="selectedAlbumId === album.album_id"
           @click="openAlbum(album)"
@@ -413,7 +440,7 @@ async function removeRecipeFromAlbum(recipe) {
         </button>
       </div>
 
-      <div v-else class="empty-fridges">
+      <div v-else-if="!loadingRecipes && !recipeError" class="empty-fridges">
         <span class="empty-fridge-icon" aria-hidden="true">▯</span>
         <p>Your fridge collection is empty.</p>
         <p>Give your first fridge a name and a color to get started.</p>
@@ -488,16 +515,23 @@ async function removeRecipeFromAlbum(recipe) {
 
       <template v-else>
         <p v-if="loadingRecipes" class="recipe-notice" role="status">Loading your recipes…</p>
+        <p v-if="editorMessage" class="recipe-notice recipe-success" role="status">{{ editorMessage }}</p>
 
-        <form v-if="editingRecipeId" class="recipe-editor" @submit.prevent="saveRecipe">
+        <form
+          v-if="editingRecipeId"
+          ref="recipeEditor"
+          class="recipe-editor"
+          @submit.prevent="saveRecipe"
+        >
           <div class="editor-heading">
             <h3>Edit recipe</h3>
             <button class="editor-cancel" type="button" @click="cancelEditing">Cancel</button>
           </div>
+          <p v-if="editorError" class="recipe-notice recipe-error" role="alert">{{ editorError }}</p>
 
           <label class="editor-field">
             <span>Recipe name</span>
-            <input v-model.trim="recipeForm.title" maxlength="100" required>
+            <input ref="recipeTitleInput" v-model.trim="recipeForm.title" maxlength="100" required>
           </label>
 
           <div class="editor-row">
@@ -513,7 +547,7 @@ async function removeRecipeFromAlbum(recipe) {
 
           <label class="editor-field">
             <span>Description</span>
-            <textarea v-model.trim="recipeForm.description" rows="3"></textarea>
+            <textarea v-model.trim="recipeForm.description" rows="3" maxlength="2000"></textarea>
           </label>
 
           <label class="editor-field">
@@ -779,8 +813,7 @@ async function removeRecipeFromAlbum(recipe) {
   flex: 1;
 }
 
-.album-name-field input,
-.album-name-field select {
+.album-name-field input {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
@@ -801,7 +834,7 @@ async function removeRecipeFromAlbum(recipe) {
   border: 1px solid var(--button);
   border-radius: 6px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font: inherit;
   font-weight: 600;
   text-decoration: none;
@@ -867,7 +900,7 @@ async function removeRecipeFromAlbum(recipe) {
 }
 
 .fridge-card-selected {
-  outline: 3px solid #000;
+  outline: 3px solid var(--text);
   outline-offset: 4px;
 }
 
@@ -938,7 +971,7 @@ async function removeRecipeFromAlbum(recipe) {
 .fridge-label {
   overflow: hidden;
   margin-top: 15px;
-  color: #202020;
+  color: var(--fridge-text-color);
   font-weight: 700;
   text-align: center;
   text-overflow: ellipsis;
@@ -1006,12 +1039,6 @@ async function removeRecipeFromAlbum(recipe) {
   padding: 4px 4px 16px;
 }
 
-@media (max-width: 900px) {
-  .album-recipe-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .remove-from-album-button {
   min-height: 38px;
   padding: 8px 12px;
@@ -1066,7 +1093,7 @@ async function removeRecipeFromAlbum(recipe) {
 
 .share-link:hover {
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
 }
 
 .empty-recipes {
@@ -1187,7 +1214,7 @@ async function removeRecipeFromAlbum(recipe) {
   border: 1px solid var(--button);
   border-radius: 6px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -1225,6 +1252,7 @@ async function removeRecipeFromAlbum(recipe) {
   gap: 16px;
   margin-bottom: 24px;
   padding: 24px;
+  scroll-margin-top: 100px;
   border-radius: 10px;
   background-color: var(--surface);
   box-shadow: var(--header-shadow);
@@ -1322,48 +1350,4 @@ async function removeRecipeFromAlbum(recipe) {
   align-self: flex-start;
 }
 
-@media (max-width: 600px) {
-  .albums-page {
-    padding-top: 32px;
-  }
-
-  .album-recipe-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .create-album-form {
-    flex-wrap: wrap;
-  }
-
-  .album-name-field {
-    flex-basis: 100%;
-  }
-
-  .create-album-button {
-    flex: 1;
-  }
-
-  .selected-album {
-    padding: 20px;
-  }
-
-  .selected-album-heading {
-    flex-wrap: wrap;
-  }
-
-  .section-heading {
-    align-items: flex-start;
-  }
-
-  .editor-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .editor-quantity,
-  .editor-unit {
-    flex-basis: auto;
-  }
-
-}
 </style>

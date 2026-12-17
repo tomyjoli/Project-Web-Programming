@@ -5,13 +5,16 @@ import logoUrl from '../assets/bananasplit_logo.jpg'
 import logoHover from '../assets/bananasplit_logo_animated.gif'
 import { currentUser, getUserInitials } from '../auth.js'
 
-const isDark = ref(false)
+const isDark = ref(localStorage.getItem('banana-split-theme') === 'dark')
 const isLogoHovered = ref(false)
 const userInitials = computed(() => getUserInitials(currentUser.value?.username ?? ''))
+
+document.documentElement.dataset.theme = isDark.value ? 'dark' : 'light'
 
 function toggleTheme() {
   isDark.value = !isDark.value
   document.documentElement.dataset.theme = isDark.value ? 'dark' : 'light'
+  localStorage.setItem('banana-split-theme', isDark.value ? 'dark' : 'light')
 }
 </script>
 
@@ -86,8 +89,8 @@ function toggleTheme() {
   --surface: #ffffff;
   --text: #202020;
   --nav-text: #202020;
+  --button-text: #202020;
   --button: #f28c00;
-  --button-fixed: #f28c00;
   --button-hover: #ffbd45;
   --header-shadow: 0 2px 12px rgb(0 0 0 / 10%);
 }
@@ -98,6 +101,7 @@ function toggleTheme() {
   --surface: #222222;
   --text: #f4f4f4;
   --nav-text: #f4f4f4;
+  --button-text: #202020;
   --button: #ff9a1f;
   --button-hover: #ffc257;
   --header-shadow: 0 2px 12px rgb(0 0 0 / 30%);
@@ -241,7 +245,7 @@ body {
   padding: 10px 18px;
   border-radius: 6px;
   background-color: var(--button);
-  color: #fff;
+  color: var(--button-text);
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;

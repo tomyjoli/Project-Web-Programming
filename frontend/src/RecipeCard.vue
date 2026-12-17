@@ -1,28 +1,22 @@
 <script setup>
 import { RouterLink } from 'vue-router'
-import CreatorBadge from './CreatorBadge.vue'
 
 defineProps({
   recipe: { type: Object, required: true },
   image: { type: String, default: '' },
   imageAlt: { type: String, default: '' },
   to: { type: [String, Object], default: null },
-  interactive: { type: Boolean, default: false },
 })
-
-const emit = defineEmits(['open'])
 </script>
 
 <template>
-  <article class="recipe-card" :class="{ 'recipe-card--interactive': to || interactive }">
+  <article class="recipe-card" :class="{ 'recipe-card--interactive': to }">
     <component
-      :is="to ? RouterLink : interactive ? 'button' : 'div'"
+      :is="to ? RouterLink : 'div'"
       class="recipe-card-main"
-      :class="{ 'recipe-card-main--interactive': to || interactive }"
+      :class="{ 'recipe-card-main--interactive': to }"
       :to="to || undefined"
-      :type="interactive ? 'button' : undefined"
-      :aria-label="to || interactive ? `View recipe: ${recipe.title}` : undefined"
-      @click="interactive && emit('open')"
+      :aria-label="to ? `View recipe: ${recipe.title}` : undefined"
     >
       <img v-if="image" class="recipe-image" :src="image" :alt="imageAlt || recipe.title">
       <div v-else class="recipe-image recipe-image-placeholder" aria-hidden="true">
@@ -30,7 +24,13 @@ const emit = defineEmits(['open'])
       </div>
 
       <div class="recipe-card-content">
-        <p class="recipe-creator">By <CreatorBadge :username="recipe.creator" /></p>
+        <p class="recipe-creator">
+          By
+          <span
+            class="creator-name"
+            :class="{ 'creator-name--admin': typeof recipe.creator === 'string' && recipe.creator.toLowerCase() === 'admin' }"
+          >{{ recipe.creator || '' }}</span>
+        </p>
         <h3>{{ recipe.title }}</h3>
         <p class="recipe-description">{{ recipe.description }}</p>
         <p class="recipe-rating">
@@ -90,14 +90,6 @@ const emit = defineEmits(['open'])
   cursor: pointer;
 }
 
-button.recipe-card-main {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-}
-
 .recipe-card-main:focus-visible {
   outline: 3px solid var(--button);
   outline-offset: -3px;
@@ -132,6 +124,21 @@ button.recipe-card-main {
 
 .recipe-creator {
   margin: 0 0 8px;
+}
+
+.creator-name {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--button) 45%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--button) 22%, var(--surface));
+  color: color-mix(in srgb, var(--button) 70%, var(--text));
+}
+
+.creator-name--admin {
+  border-color: rgb(220 38 38 / 40%);
+  background-color: rgb(220 38 38 / 12%);
+  color: #b91c1c;
 }
 
 .recipe-card-content h3 {
@@ -171,7 +178,7 @@ button.recipe-card-main {
   padding: 6px 10px;
   border-radius: 16px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font-size: 12px;
 }
 

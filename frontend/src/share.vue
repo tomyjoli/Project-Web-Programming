@@ -42,6 +42,7 @@ const steps = ref([createStep()])
 const loadingIngredients = ref(false)
 const isSubmitting = ref(false)
 const errorMessage = ref('')
+const submitErrorMessage = ref('')
 const successMessage = ref('')
 const successCloseButton = ref(null)
 const submitButton = ref(null)
@@ -99,7 +100,7 @@ function removeStep(index) {
 }
 
 async function submitRecipe() {
-  errorMessage.value = ''
+  submitErrorMessage.value = ''
   successMessage.value = ''
   isSubmitting.value = true
 
@@ -136,7 +137,7 @@ async function submitRecipe() {
     await nextTick()
     successCloseButton.value?.focus()
   } catch (error) {
-    errorMessage.value = error.message
+    submitErrorMessage.value = error.message
   } finally {
     isSubmitting.value = false
   }
@@ -180,7 +181,7 @@ function closeSuccessDialog() {
         <div class="recipe-details-layout">
           <section class="recipe-preview">
             <h3>Recipe preview</h3>
-            <p class="preview-description">This is how others users will see your recipe.</p>
+            <p class="preview-description">This is how other users will see your recipe.</p>
 
             <RecipeCard
               :recipe="previewRecipe"
@@ -214,7 +215,7 @@ function closeSuccessDialog() {
 
             <label class="form-field">
               <span>Description</span>
-              <textarea v-model.trim="form.description" rows="3" placeholder="Describe your recipe"></textarea>
+              <textarea v-model.trim="form.description" rows="3" maxlength="2000" placeholder="Describe your recipe"></textarea>
             </label>
 
             <label class="form-field">
@@ -280,7 +281,7 @@ function closeSuccessDialog() {
         <div v-for="(step, index) in steps" :key="step.id" class="step-row">
           <label class="form-field">
             <span>Step {{ index + 1 }}</span>
-            <textarea v-model.trim="step.instruction" rows="3" placeholder="Describe this step" required></textarea>
+            <textarea v-model.trim="step.instruction" rows="3" maxlength="2000" placeholder="Describe this step" required></textarea>
           </label>
 
           <button class="remove-button" type="button" :disabled="steps.length === 1" @click="removeStep(index)">
@@ -292,6 +293,9 @@ function closeSuccessDialog() {
       </section>
 
       <div class="form-actions">
+        <p v-if="submitErrorMessage" class="form-message form-error" role="alert">
+          {{ submitErrorMessage }}
+        </p>
         <button
           ref="submitButton"
           class="share-button"
@@ -380,7 +384,6 @@ function closeSuccessDialog() {
 }
 
 .form-field {
-  padding-top: 20px;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -426,6 +429,10 @@ function closeSuccessDialog() {
   color: var(--nav-text);
 }
 
+.recipe-preview :deep(.recipe-card-ingredients) {
+  gap: 12px;
+}
+
 .secondary-button,
 .remove-button,
 .share-button {
@@ -439,16 +446,18 @@ function closeSuccessDialog() {
 
 .secondary-button,
 .remove-button {
-  margin-top: 80px;
-  align-self: flex-start;
   background-color: transparent;
   color: var(--button);
+}
+
+.remove-button {
+  align-self: flex-end;
 }
 
 .share-button {
   align-self: flex-start;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--text);
 }
 
 .share-button:disabled {
@@ -491,6 +500,10 @@ function closeSuccessDialog() {
   gap: 12px;
 }
 
+.form-actions > .form-message {
+  flex: 1 0 100%;
+}
+
 .secondary-button:hover,
 .remove-button:hover:not(:disabled),
 .share-button:hover {
@@ -502,20 +515,6 @@ function closeSuccessDialog() {
 .remove-button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
-}
-
-@media (max-width: 640px) {
-  .recipe-details-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .form-row,
-  .ingredient-row,
-  .step-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
 }
 
 </style>

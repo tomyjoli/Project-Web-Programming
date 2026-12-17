@@ -14,6 +14,30 @@ const emit = defineEmits(['close'])
 function close() {
   emit('close')
 }
+
+function trapFocus(event) {
+  if (event.key !== 'Tab') return
+
+  const focusableElements = [...event.currentTarget.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => element.getClientRects().length > 0)
+
+  if (!focusableElements.length) {
+    event.preventDefault()
+    event.currentTarget.focus()
+    return
+  }
+
+  const firstElement = focusableElements[0]
+  const lastElement = focusableElements[focusableElements.length - 1]
+  if (event.shiftKey && document.activeElement === firstElement) {
+    event.preventDefault()
+    lastElement.focus()
+  } else if (!event.shiftKey && document.activeElement === lastElement) {
+    event.preventDefault()
+    firstElement.focus()
+  }
+}
 </script>
 
 <template>
@@ -21,15 +45,17 @@ function close() {
     v-if="open"
     class="action-dialog-overlay"
     @click.self="close"
-    @keydown.esc.prevent="close"
   >
     <section
       class="action-dialog"
       :class="`action-dialog--${variant}`"
       :role="role"
+      tabindex="-1"
       aria-modal="true"
       aria-labelledby="action-dialog-title"
       aria-describedby="action-dialog-description"
+      @keydown.esc.prevent.stop="close"
+      @keydown.tab="trapFocus"
     >
       <div class="action-dialog-icon" aria-hidden="true">{{ icon }}</div>
       <p v-if="eyebrow" class="action-dialog-eyebrow">{{ eyebrow }}</p>
@@ -172,7 +198,7 @@ function close() {
 .action-dialog--success :slotted(.action-dialog-button--primary) {
   border-color: var(--button);
   background: var(--button);
-  color: #fff;
+  color: var(--button-text);
 }
 
 .action-dialog--success :slotted(.action-dialog-button--primary:hover) {
@@ -181,13 +207,4 @@ function close() {
   color: var(--text);
 }
 
-@media (max-width: 600px) {
-  .action-dialog-actions {
-    flex-direction: column-reverse;
-  }
-
-  :slotted(.action-dialog-button) {
-    width: 100%;
-  }
-}
 </style>

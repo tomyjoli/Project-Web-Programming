@@ -111,6 +111,7 @@ async function openDeleteConfirmation() {
 }
 
 function cancelDelete() {
+  if (isSubmitting.value) return
   showDeleteConfirmation.value = false
   deleteTrigger.value?.focus()
 }
@@ -164,7 +165,7 @@ async function deleteProfile() {
                 type="text"
                 name="username"
                 maxlength="50"
-                autocomplete="given-name"
+                autocomplete="username"
                 required
               >
             </label>
@@ -388,23 +389,30 @@ async function deleteProfile() {
       @close="cancelDelete"
     >
       <template #actions>
-        <button
-          ref="cancelDeleteButton"
-          class="action-dialog-button action-dialog-button--secondary"
-          type="button"
-          :disabled="isSubmitting"
-          @click="cancelDelete"
-        >
-          No, keep my account
-        </button>
-        <button
-          class="action-dialog-button action-dialog-button--primary"
-          type="button"
-          :disabled="isSubmitting"
-          @click="deleteProfile"
-        >
-          {{ isSubmitting ? 'Deleting…' : 'Yes, delete account' }}
-        </button>
+        <div class="delete-dialog-content">
+          <p v-if="showDeleteConfirmation && isError && message" class="auth-message auth-error" role="alert">
+            {{ message }}
+          </p>
+          <div class="delete-dialog-buttons">
+            <button
+              ref="cancelDeleteButton"
+              class="action-dialog-button action-dialog-button--secondary"
+              type="button"
+              :disabled="isSubmitting"
+              @click="cancelDelete"
+            >
+              No, keep my account
+            </button>
+            <button
+              class="action-dialog-button action-dialog-button--primary"
+              type="button"
+              :disabled="isSubmitting"
+              @click="deleteProfile"
+            >
+              {{ isSubmitting ? 'Deleting…' : 'Yes, delete account' }}
+            </button>
+          </div>
+        </div>
       </template>
     </ActionDialog>
   </main>
@@ -515,7 +523,7 @@ async function deleteProfile() {
   border: 0;
   border-radius: 8px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -578,14 +586,14 @@ async function deleteProfile() {
   place-items: center;
   border-radius: 50%;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font-size: 24px;
   font-weight: 700;
 }
 
 .account-link {
   margin-top: 24px;
-  color: #fff;
+  color: var(--button);
   text-decoration: none;
 }
 
@@ -619,7 +627,7 @@ async function deleteProfile() {
   border: 4px solid color-mix(in srgb, var(--button) 28%, var(--surface));
   border-radius: 50%;
   background: var(--button);
-  color: #fff;
+  color: var(--button-text);
   font-size: 28px;
   font-weight: 700;
   box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
@@ -634,10 +642,6 @@ async function deleteProfile() {
 .profile-heading {
   min-width: 0;
   flex: 1;
-}
-
-.profile-heading .auth-eyebrow {
-  margin-bottom: 8px;
 }
 
 .profile-heading h1 {
@@ -761,52 +765,17 @@ async function deleteProfile() {
   opacity: 0.65;
 }
 
-@media (max-width: 640px) {
-  .profile-header {
-    flex-wrap: wrap;
-    gap: 16px;
-  }
-
-  .profile-avatar {
-    width: 70px;
-    height: 70px;
-    flex-basis: 70px;
-  }
-
-  .profile-heading {
-    flex-basis: calc(100% - 90px);
-  }
-
-  .sign-out-button {
-    margin-left: auto;
-  }
-
-  .profile-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .full-width {
-    grid-column: auto;
-  }
-
-  .profile-actions,
-  .danger-zone {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .save-button,
-  .delete-button {
-    width: 100%;
-  }
-
-  .confirmation-actions {
-    flex-direction: column-reverse;
-  }
-
-  .keep-account-button,
-  .confirm-delete-button {
-    width: 100%;
-  }
+.delete-dialog-content {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 16px;
 }
+
+.delete-dialog-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
 </style>

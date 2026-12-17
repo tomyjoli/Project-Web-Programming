@@ -17,8 +17,8 @@ function validateRecipe(body) {
   if (typeof recipe.title === 'string' && recipe.title.trim().length > 100) {
     errors.push('title must be 100 characters or fewer.');
   }
-  if (typeof recipe.description === 'string' && recipe.description.length > 65535) {
-    errors.push('description must be 65,535 characters or fewer.');
+  if (typeof recipe.description === 'string' && recipe.description.length > 2000) {
+    errors.push('description must be 2,000 characters or fewer.');
   }
   if (typeof recipe.category === 'string' && recipe.category.trim().length > 100) {
     errors.push('category must be 100 characters or fewer.');
@@ -78,7 +78,10 @@ function validateRecipe(body) {
       if (!Number.isFinite(Number(ingredient.quantity))
           || Number(ingredient.quantity) <= 0
           || Number(ingredient.quantity) > 999.99
-          || Math.round(Number(ingredient.quantity) * 100) !== Number(ingredient.quantity) * 100) {
+          || Math.abs(
+            Number(ingredient.quantity) * 100
+              - Math.round(Number(ingredient.quantity) * 100),
+          ) > 1e-8) {
         errors.push('Ingredient quantities must be between 0 and 999.99.');
         break;
       }

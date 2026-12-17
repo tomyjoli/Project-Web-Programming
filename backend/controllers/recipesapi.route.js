@@ -215,12 +215,11 @@ async function listRecipes(_req, res) {
     }
 }
 
-router.get('/list', listRecipes);
 router.get('/recipes', listRecipes);
 
 router.get('/recipes/:recipeId', async (req, res) => {
-    const recipeId = Number(req.params.recipeId);
-    if (!Number.isSafeInteger(recipeId) || recipeId < 1) {
+    const recipeId = positiveInteger(req.params.recipeId);
+    if (!recipeId) {
         return res.status(400).json({ error: 'Recipe id must be a positive integer.' });
     }
 

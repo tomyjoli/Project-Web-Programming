@@ -124,7 +124,7 @@ import presentationImage from '../assets/mojito.jpg'
   padding: 12px 20px;
   border-radius: 6px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font-weight: 600;
   text-decoration: none;
   transition: background-color 0.3s ease, color 0.3s ease;

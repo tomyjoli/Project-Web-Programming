@@ -157,16 +157,20 @@ async function loadIngredients() {
               <p>{{ ingredient.category_name }}</p>
             </div>
 
-            <p v-if="ingredient.alcohol_degree" class="ingredient-detail">
-              {{ ingredient.alcohol_degree }}%
+            <p class="ingredient-detail ingredient-alcohol">
+              <span class="mobile-label">Alcohol</span>
+              <template v-if="ingredient.alcohol_degree !== null">
+                {{ ingredient.alcohol_degree }}%
+              </template>
+              <template v-else>Not specified</template>
             </p>
-            <p v-else class="ingredient-detail">0%</p>
 
             <div
               class="allergen-indicators"
               :aria-label="ingredient.allergens ? `Allergens: ${ingredient.allergens}` : undefined"
               :aria-hidden="!ingredient.allergens"
             >
+              <span class="mobile-label">Allergens</span>
               <template
                 v-for="(allergen, index) in getAllergenIndicators(ingredient.allergens)"
                 :key="`${allergen.label}-${index}`"
@@ -184,14 +188,19 @@ async function loadIngredients() {
             </div>
 
             <p v-if="ingredient.average_price !== null" class="ingredient-price">
-              {{ Number(ingredient.average_price).toFixed(2) }}
+              <span class="mobile-label">Average price</span>
+              {{ ingredient.average_price.toFixed(2) }} €
             </p>
-            <p v-else class="ingredient-detail">Not provided</p>
+            <p v-else class="ingredient-detail ingredient-price-missing">
+              <span class="mobile-label">Average price</span>
+              Not provided
+            </p>
 
             <span
               class="legality-status"
               :class="ingredient.is_legal ? 'is-legal' : 'is-not-legal'"
             >
+              <span class="mobile-label">Legality</span>
               {{ ingredient.is_legal ? 'Legal' : 'Not legal' }}
             </span>
           </li>
@@ -246,7 +255,7 @@ async function loadIngredients() {
 .ingredient-header {
   border-radius: 10px 10px 0 0;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--text);
   font-size: 13px;
   font-weight: 700;
 }
@@ -369,7 +378,7 @@ async function loadIngredients() {
 
 .is-legal {
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--text);
 }
 
 .is-not-legal {
@@ -406,10 +415,14 @@ async function loadIngredients() {
   border: 1px solid var(--button);
   border-radius: 6px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.mobile-label {
+  display: none;
 }
 
 </style>

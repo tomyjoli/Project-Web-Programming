@@ -4,7 +4,6 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ActionDialog from './ActionDialog.vue'
 import FridgeIconButton from './FridgeIconButton.vue'
 import RecipeCard from './RecipeCard.vue'
-import CreatorBadge from './CreatorBadge.vue'
 import { apiGet, apiRequest } from './api.js'
 import { authError, authInitialized, currentUser, initializeAuth } from '../auth.js'
 
@@ -20,9 +19,11 @@ const ingredients = ref([])
 const loading = ref(true)
 const detailLoading = ref(false)
 const error = ref('')
+const detailError = ref('')
 const userAlbums = ref([])
 const loadingUserAlbums = ref(false)
 const fridgePickerRecipe = ref(null)
+const fridgeActionMessage = ref('')
 const fridgePickerError = ref('')
 const fridgePickerTrigger = ref(null)
 const fridgePickerCloseButton = ref(null)
@@ -36,6 +37,7 @@ const showDeleteReviewDialog = ref(false)
 const reviewDeleteTrigger = ref(null)
 const cancelDeleteReviewButton = ref(null)
 const reviewFormHeading = ref(null)
+let detailRequestId = 0
 const selectedRecipe = computed(() => (
   recipes.value.find((recipe) => recipe.recipe_id === selectedRecipeId.value) ?? null
 ))
@@ -51,21 +53,14 @@ watch(currentUserReview, (review) => {
     : { rating: 5, comment: '' }
 })
 
+watch(() => route.query.recipe, (recipeId) => {
+  if (!loading.value) showRecipeFromRoute(recipeId)
+})
+
 onMounted(async () => {
   await initializeAuth()
   await loadRecipes()
-
-  if (route.query.recipe === undefined) return
-
-  const requestedRecipeId = Number(route.query.recipe)
-  if (!Number.isSafeInteger(requestedRecipeId) || requestedRecipeId < 1) {
-    error.value = 'Invalid recipe link.'
-    return
-  }
-
-  const recipe = recipes.value.find((item) => Number(item.recipe_id) === requestedRecipeId)
-  if (recipe) openRecipe(recipe)
-  else if (!error.value) error.value = 'Recipe not found.'
+  await showRecipeFromRoute(route.query.recipe)
 })
 
 async function loadRecipes() {
@@ -83,6 +78,13 @@ async function loadRecipes() {
     error.value = requestError.message
   } finally {
     loading.value = false
+  }
+}
+
+async function retryLoadingRecipes() {
+  await loadRecipes()
+  if (!error.value && route.query.recipe !== undefined) {
+    await showRecipeFromRoute(route.query.recipe)
   }
 }
 
@@ -106,6 +108,7 @@ async function loadUserAlbums() {
 function normalizeRecipe(recipe) {
   return {
     ...recipe,
+    recipe_id: Number(recipe.recipe_id),
     image: recipe.photo_url || '',
     averageRating: recipe.averageRating == null ? null : Number(recipe.averageRating),
     reviewCount: Number(recipe.reviewCount || 0),
@@ -119,6 +122,7 @@ async function openFridgePicker(recipe, event) {
   fridgePickerTrigger.value = event.currentTarget
   fridgePickerRecipe.value = recipe
   fridgePickerError.value = ''
+  fridgeActionMessage.value = ''
   if (currentUser.value) await loadUserAlbums()
   await nextTick()
   fridgePickerCloseButton.value?.focus()
@@ -146,6 +150,7 @@ async function addRecipeToAlbum(album) {
     if (targetAlbum && !targetAlbum.recipes.some((item) => item.recipe_id === recipe.recipe_id)) {
       targetAlbum.recipes.push(recipe)
     }
+    fridgeActionMessage.value = `"${recipe.title}" was added to "${targetAlbum?.name ?? album.name}".`
     fridgePickerRecipe.value = null
     await nextTick()
     fridgePickerTrigger.value?.focus()
@@ -168,7 +173,8 @@ const filteredRecipes = computed(() => {
     const matchesIngredient = !selectedIngredient.value
       || recipe.ingredients.some((ingredient) => ingredient.ingredient_id === Number(selectedIngredient.value))
     const matchesPreparationTime = !maximumPreparationTime.value
-      || recipe.preparation_time <= Number(maximumPreparationTime.value) * 60
+      || (recipe.preparation_time != null
+        && recipe.preparation_time <= Number(maximumPreparationTime.value) * 60)
 
     return matchesSearch && matchesIngredient && matchesPreparationTime
   })
@@ -207,33 +213,50 @@ function toggleSection(sectionId) {
   expandedSections.value[sectionId] = !expandedSections.value[sectionId]
 }
 
-function openRecipe(recipe) {
-  selectedRecipeId.value = recipe.recipe_id
-  detailLoading.value = true
-  error.value = ''
+async function showRecipeFromRoute(routeRecipeId) {
+  const requestId = ++detailRequestId
+  selectedRecipeId.value = null
+  detailError.value = ''
+  detailLoading.value = false
   reviewForm.value = { rating: 5, comment: '' }
   reviewError.value = ''
   reviewMessage.value = ''
-  apiGet(`/recipesapi/recipes/${recipe.recipe_id}`)
-    .then((result) => {
-      recipes.value = recipes.value.map((item) => (
-        item.recipe_id === recipe.recipe_id ? normalizeRecipe(result) : item
-      ))
-    })
-    .catch((requestError) => {
-      error.value = requestError.message
-    })
-    .finally(() => {
-      detailLoading.value = false
-    })
+
+  if (routeRecipeId === undefined) return
+
+  const requestedRecipeId = typeof routeRecipeId === 'string' ? Number(routeRecipeId) : NaN
+  if (!Number.isSafeInteger(requestedRecipeId) || requestedRecipeId < 1) {
+    detailError.value = 'Invalid recipe link.'
+    return
+  }
+
+  const recipe = recipes.value.find((item) => item.recipe_id === requestedRecipeId)
+  if (!recipe) {
+    detailError.value = 'Recipe not found.'
+    return
+  }
+
+  selectedRecipeId.value = requestedRecipeId
+  detailLoading.value = true
   window.scrollTo({ top: 0, behavior: 'smooth' })
+
+  try {
+    const result = await apiGet(`/recipesapi/recipes/${requestedRecipeId}`)
+    if (requestId === detailRequestId) {
+      recipes.value = recipes.value.map((item) => (
+        item.recipe_id === requestedRecipeId ? normalizeRecipe(result) : item
+      ))
+    }
+  } catch (requestError) {
+    if (requestId === detailRequestId) detailError.value = requestError.message
+  } finally {
+    if (requestId === detailRequestId) {
+      detailLoading.value = false
+    }
+  }
 }
 
 function closeRecipe() {
-  selectedRecipeId.value = null
-  error.value = ''
-  reviewError.value = ''
-  reviewMessage.value = ''
   if (route.query.recipe !== undefined) router.replace({ name: 'recipes' })
 }
 
@@ -282,8 +305,7 @@ function updateRecipeReviews(recipeId, reviews) {
   ))
 }
 
-async function openDeleteReviewDialog(event) {
-  reviewDeleteTrigger.value = event.currentTarget
+async function openDeleteReviewDialog() {
   showDeleteReviewDialog.value = true
   await nextTick()
   cancelDeleteReviewButton.value?.focus()
@@ -328,7 +350,14 @@ async function deleteReview() {
 <template>
   <main class="recipes-page">
     <p v-if="loading" class="request-message" role="status">Loading recipes from the database…</p>
-    <p v-if="error" class="request-message request-error" role="alert">{{ error }}</p>
+    <section v-if="error" class="request-message request-error" role="alert">
+      <p>{{ error }}</p>
+      <button class="retry-button" type="button" @click="retryLoadingRecipes">Try again</button>
+    </section>
+    <p v-if="fridgeActionMessage" class="request-message" role="status">{{ fridgeActionMessage }}</p>
+    <section v-if="detailError && !selectedRecipe" class="request-message request-error" role="alert">
+      <p>{{ detailError }}</p>
+    </section>
 
     <section v-if="!selectedRecipe" class="recipes-introduction page-introduction">
       <h1>Find your next favorite cocktail</h1>
@@ -402,8 +431,7 @@ async function deleteReview() {
               class="recipe-list-card"
               :recipe="recipe"
               :image="recipe.image"
-              interactive
-              @open="openRecipe(recipe)"
+              :to="{ name: 'recipes', query: { recipe: recipe.recipe_id } }"
             >
               <template #actions>
                 <FridgeIconButton
@@ -427,6 +455,10 @@ async function deleteReview() {
       </button>
 
       <p v-if="detailLoading" class="request-message" role="status">Loading recipe details…</p>
+      <section v-else-if="detailError" class="request-message request-error" role="alert">
+        <p>{{ detailError }}</p>
+        <button class="retry-button" type="button" @click="showRecipeFromRoute(route.query.recipe)">Try again</button>
+      </section>
       <template v-else>
       <section class="detail-overview">
         <img v-if="selectedRecipe.image" class="detail-image" :src="selectedRecipe.image" :alt="selectedRecipe.title">
@@ -455,7 +487,12 @@ async function deleteReview() {
             </div>
             <div class="detail-field">
               <dt>Creator</dt>
-              <dd><CreatorBadge :username="selectedRecipe.creator" /></dd>
+              <dd>
+                <span
+                  class="creator-name"
+                  :class="{ 'creator-name--admin': typeof selectedRecipe.creator === 'string' && selectedRecipe.creator.toLowerCase() === 'admin' }"
+                >{{ selectedRecipe.creator || '' }}</span>
+              </dd>
             </div>
             <div class="detail-field">
               <dt>Description</dt>
@@ -778,7 +815,7 @@ async function deleteReview() {
   padding: 6px 10px;
   border-radius: 16px;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font-size: 12px;
 }
 
@@ -787,6 +824,21 @@ async function deleteReview() {
   border-radius: 10px;
   background-color: var(--surface);
   text-align: center;
+}
+
+.retry-button {
+  padding: 8px 12px;
+  border: 1px solid var(--button);
+  border-radius: 6px;
+  background-color: var(--button);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retry-button:hover {
+  background-color: var(--button-hover);
 }
 
 .recipe-detail {
@@ -860,6 +912,21 @@ async function deleteReview() {
   color: var(--nav-text);
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.creator-name {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--button) 45%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--button) 22%, var(--surface));
+  color: color-mix(in srgb, var(--button) 70%, var(--text));
+}
+
+.creator-name--admin {
+  border-color: rgb(220 38 38 / 40%);
+  background-color: rgb(220 38 38 / 12%);
+  color: #b91c1c;
 }
 
 .detail-heading-row {
@@ -958,7 +1025,7 @@ async function deleteReview() {
   place-items: center;
   border-radius: 50%;
   background-color: var(--button);
-  color: #ffffff;
+  color: var(--button-text);
   font-weight: 700;
 }
 
@@ -1160,7 +1227,7 @@ async function deleteReview() {
   border: 1px solid var(--button);
   border-radius: 7px;
   background: var(--button);
-  color: #fff;
+  color: var(--button-text);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -1398,35 +1465,6 @@ async function deleteReview() {
 .fridge-picker-cancel:focus-visible {
   outline: 3px solid var(--button);
   outline-offset: 2px;
-}
-
-@media (max-width: 600px) {
-  .detail-heading-row {
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .detail-title-field {
-    width: 100%;
-  }
-
-  .detail-preparation-field {
-    margin-left: auto;
-    text-align: right;
-  }
-
-  .review-actions {
-    flex-direction: column;
-  }
-
-  .review-submit,
-  .review-delete-button {
-    width: 100%;
-  }
-
-  .fridge-picker-overlay {
-    padding: 12px;
-  }
 }
 
 </style>

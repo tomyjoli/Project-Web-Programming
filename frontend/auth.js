@@ -15,6 +15,7 @@ export function initializeAuth() {
       })
       .catch((error) => {
         authError.value = error.message
+        initializationPromise = null
       })
       .finally(() => {
         authInitialized.value = true
